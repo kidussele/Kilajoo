@@ -113,7 +113,12 @@ void ReconcileHistory()
             continue;
 
          long entry = HistoryDealGetInteger(ticket, DEAL_ENTRY);
-         if(entry != DEAL_ENTRY_IN && entry != DEAL_ENTRY_OUT && entry != DEAL_ENTRY_INOUT)
+         long dtype = HistoryDealGetInteger(ticket, DEAL_TYPE);
+         string sym = HistoryDealGetString(ticket, DEAL_SYMBOL);
+         double vol = HistoryDealGetDouble(ticket, DEAL_VOLUME);
+         if((entry != DEAL_ENTRY_IN && entry != DEAL_ENTRY_OUT && entry != DEAL_ENTRY_INOUT) ||
+            (dtype != DEAL_TYPE_BUY && dtype != DEAL_TYPE_SELL) ||
+            StringLen(sym) == 0 || vol <= 0)
             continue;
 
          if(dealCount > 0) dealsJson += ",";

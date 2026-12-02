@@ -113,11 +113,15 @@ export async function processMt5Event(db, account, payload) {
     );
 
     if (!existingTrade) {
+      const plannedR =
+        pos.sl != null && pos.tp != null
+          ? calculateRMultiple(dir, Number(pos.openPrice || 0), Number(pos.tp), Number(pos.sl))
+          : 0;
       await db.run(
         `INSERT INTO trades (
           id, user_id, account_id, source, external_position_id, symbol, direction, session,
-          timeframe, volume, entry_price, stop_loss, take_profit, status, opened_at, created_at, updated_at
-        ) VALUES (?, ?, ?, 'mt5', ?, ?, ?, ?, 'M15', ?, ?, ?, ?, ?, ?, ?, ?)`,
+          timeframe, volume, entry_price, stop_loss, take_profit, r_multiple, status, opened_at, created_at, updated_at
+        ) VALUES (?, ?, ?, 'mt5', ?, ?, ?, ?, 'M15', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           `trd_mt5_${account.id}_${posId}`,
           account.user_id,
@@ -130,6 +134,7 @@ export async function processMt5Event(db, account, payload) {
           Number(pos.openPrice || 0),
           pos.sl != null ? Number(pos.sl) : null,
           pos.tp != null ? Number(pos.tp) : null,
+          plannedR,
           String(pos.status || 'open'),
           pos.openedAt || now,
           now,
@@ -137,14 +142,17 @@ export async function processMt5Event(db, account, payload) {
         ]
       );
     } else {
+      const nextSl = pos.sl != null ? Number(pos.sl) : existingTrade.stop_loss;
+      const nextTp = pos.tp != null ? Number(pos.tp) : existingTrade.take_profit;
+      const nextR =
+        existingTrade.exit_price != null && nextSl != null
+          ? calculateRMultiple(existingTrade.direction, existingTrade.entry_price, existingTrade.exit_price, nextSl)
+          : nextSl != null && nextTp != null
+          ? calculateRMultiple(existingTrade.direction, existingTrade.entry_price, nextTp, nextSl)
+          : existingTrade.r_multiple;
       await db.run(
-        'UPDATE trades SET stop_loss = ?, take_profit = ?, updated_at = ? WHERE id = ?',
-        [
-          pos.sl != null ? Number(pos.sl) : existingTrade.stop_loss,
-          pos.tp != null ? Number(pos.tp) : existingTrade.take_profit,
-          now,
-          existingTrade.id,
-        ]
+        'UPDATE trades SET stop_loss = ?, take_profit = ?, r_multiple = ?, updated_at = ? WHERE id = ?',
+        [nextSl, nextTp, nextR, now, existingTrade.id]
       );
     }
   }
@@ -153,7 +161,7 @@ export async function processMt5Event(db, account, payload) {
   const touchedPositions = new Set();
 
   for (const deal of deals) {
-    if (!deal?.dealTicket || !deal?.positionId) continue;
+    if (!deal?.dealTicket || !deal?.positionId || !deal?.symbol || Number(deal.volume) <= 0) continue;
     const entryType = String(deal.entryType || '').toUpperCase();
     if (!['IN', 'OUT', 'INOUT'].includes(entryType)) continue;
 
@@ -241,13 +249,21 @@ export async function processMt5Event(db, account, payload) {
       [account.id, posId]
     );
 
-    const sl = existingPos?.sl ?? null;
-    const tp = existingPos?.tp ?? null;
-    const pips = weightedExit ? calculatePips(firstDeal.symbol, firstDeal.direction, weightedEntry, weightedExit) : 0;
-    const rMultiple = weightedExit && sl ? calculateRMultiple(firstDeal.direction, weightedEntry, weightedExit, sl) : 0;
-
     const tradeId = `trd_mt5_${account.id}_${posId}`;
-    const existingTrade = await db.get('SELECT id FROM trades WHERE id = ?', [tradeId]);
+    const existingTrade = await db.get(
+      'SELECT id, stop_loss, take_profit FROM trades WHERE id = ?',
+      [tradeId]
+    );
+
+    const sl = existingPos?.sl ?? existingTrade?.stop_loss ?? null;
+    const tp = existingPos?.tp ?? existingTrade?.take_profit ?? null;
+    const pips = weightedExit ? calculatePips(firstDeal.symbol, firstDeal.direction, weightedEntry, weightedExit) : 0;
+    const rMultiple =
+      weightedExit && sl
+        ? calculateRMultiple(firstDeal.direction, weightedEntry, weightedExit, sl)
+        : !weightedExit && sl && tp
+        ? calculateRMultiple(firstDeal.direction, weightedEntry, tp, sl)
+        : 0;
 
     if (!existingTrade) {
       await db.run(
