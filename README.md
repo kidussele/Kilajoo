@@ -35,7 +35,7 @@ KILAJO is a broker-independent Forex trading journal, quantitative analytics eng
 
 ## MT5 Expert Advisor Setup
 
-1. Open **MT5 Integrations** (`/connect`) in KILAJO and register your MT5 account to generate your per-account `InpAccountId`, `InpApiToken`, and `InpSigningSecret`.
+1. Open **MT5 Integrations** (`/connect`) at `https://kilajo.vercel.app/connect` and register your MT5 account to generate your per-account `InpAccountId`, `InpApiToken`, and `InpSigningSecret`.
 2. Copy `mt5/KILAJO_Sync_EA.mq5` into your MetaTrader 5 `MQL5/Experts/` folder and compile it in MetaEditor.
-3. In MT5 **Tools → Options → Expert Advisors**, allow WebRequest for your HTTPS KILAJO API URL.
-4. Attach `KILAJO_Sync_EA` to any chart and enter your generated credentials.
+3. In MT5 **Tools → Options → Expert Advisors**, allow WebRequest for `https://kilajo.vercel.app`.
+4. Attach `KILAJO_Sync_EA` to any chart and enter `InpApiBaseUrl = https://kilajo.vercel.app` along with your generated credentials.

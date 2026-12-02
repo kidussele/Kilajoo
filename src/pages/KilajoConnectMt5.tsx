@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { WorkspaceShell } from '../components/WorkspaceShell';
 import { useTrading } from '../context/TradingContext';
 
+const KILAJO_APP_URL = 'https://kilajo.vercel.app';
+
 interface SyncLog {
   id: number;
   event_type: string;
@@ -110,11 +112,20 @@ export const KilajoConnectMt5: React.FC = () => {
           {createdCreds && (
             <div className="p-gutter-md rounded-xl bg-success-container text-on-success-container flex flex-col gap-1 font-mono text-[12px] break-all">
               <strong className="font-label text-label-sm">Save these EA Inputs (shown once):</strong>
+              <span>InpApiBaseUrl: {KILAJO_APP_URL}</span>
               <span>InpAccountId: {createdCreds.accountId}</span>
               <span>InpApiToken: {createdCreds.apiToken}</span>
               <span>InpSigningSecret: {createdCreds.signingSecret}</span>
             </div>
           )}
+
+          <div className="p-gutter-md rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+            <strong className="font-label text-label-sm text-light-on-surface">MT5 WebRequest Allowlist</strong>
+            <p className="font-body text-[12px] text-light-on-surface-variant">
+              In MetaTrader 5, go to <strong>Tools → Options → Expert Advisors</strong>, enable <strong>Allow WebRequest for listed URL</strong>, and add:
+            </p>
+            <code className="font-mono text-[12px] text-light-primary select-all">{KILAJO_APP_URL}</code>
+          </div>
         </article>
 
         {/* Connected Accounts & Sync Logs */}

@@ -7,7 +7,7 @@
 #property version   "1.00"
 #property strict
 
-input string InpApiBaseUrl     = "https://api.kilajo.app"; // HTTPS KILAJO Backend URL
+input string InpApiBaseUrl     = "https://kilajo.vercel.app"; // HTTPS KILAJO URL
 input string InpAccountId      = "";                         // KILAJO Account ID
 input string InpApiToken       = "";                         // Per-Account API Token
 input string InpSigningSecret  = "";                         // Per-Account HMAC Signing Secret
