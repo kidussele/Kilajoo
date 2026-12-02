@@ -1,0 +1,239 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createKilajoApp } from '../server/server.mjs';
+import { signPayload } from '../server/security.mjs';
+
+async function startTestServer() {
+  const { server, db } = createKilajoApp(':memory:');
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  return {
+    baseUrl,
+    db,
+    close: () =>
+      new Promise((resolve) => {
+        server.close(() => {
+          db.close();
+          resolve();
+        });
+      }),
+  };
+}
+
+function makeEaHeaders(accountId, apiToken, signingSecret, bodyObj, nonce = `n_${Math.random()}`) {
+  const rawBody = JSON.stringify(bodyObj);
+  const ts = String(Math.floor(Date.now() / 1000));
+  const sig = signPayload(signingSecret, ts, nonce, rawBody);
+  return {
+    rawBody,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Kilajo-Account': accountId,
+      'X-Kilajo-Token': apiToken,
+      'X-Kilajo-Timestamp': ts,
+      'X-Kilajo-Nonce': nonce,
+      'X-Kilajo-Signature': sig,
+    },
+  };
+}
+
+test('Full KILAJO workflow: MT5 EA sync, partial close aggregation, idempotency, security & analytics', async () => {
+  const app = await startTestServer();
+  try {
+    // 1. Bootstrap User A and User B sessions
+    const resUserA = await fetch(`${app.baseUrl}/api/auth/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'user_a', email: 'a@kilajo.test', name: 'Trader A' }),
+    });
+    assert.equal(resUserA.status, 200);
+
+    const resUserB = await fetch(`${app.baseUrl}/api/auth/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'user_b', email: 'b@kilajo.test', name: 'Trader B' }),
+    });
+    assert.equal(resUserB.status, 200);
+
+    // 2. Register MT5 account for User A
+    const regRes = await fetch(`${app.baseUrl}/api/accounts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'user_a' },
+      body: JSON.stringify({
+        label: 'FTMO 100K',
+        brokerName: 'FTMO',
+        serverName: 'FTMO-Server3',
+        accountNumber: '482910',
+        accountType: 'Prop Firm',
+        initialBalance: 100000,
+      }),
+    });
+    assert.equal(regRes.status, 201);
+    const { account, eaCredentials } = await regRes.json();
+    assert.ok(eaCredentials.apiToken);
+    assert.ok(eaCredentials.signingSecret);
+
+    // 3. Reject unsigned / invalid EA request
+    const badEa = await fetch(`${app.baseUrl}/api/mt5/heartbeat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ balance: 100000, equity: 100000 }),
+    });
+    assert.equal(badEa.status, 401);
+
+    // 4. Valid EA heartbeat & replay protection
+    const hb = makeEaHeaders(account.id, eaCredentials.apiToken, eaCredentials.signingSecret, {
+      balance: 100000,
+      equity: 100000,
+      currency: 'USD',
+      leverage: 100,
+    }, 'nonce_hb_1');
+    const hbRes = await fetch(`${app.baseUrl}/api/mt5/heartbeat`, {
+      method: 'POST',
+      headers: hb.headers,
+      body: hb.rawBody,
+    });
+    assert.equal(hbRes.status, 200);
+
+    const replayRes = await fetch(`${app.baseUrl}/api/mt5/heartbeat`, {
+      method: 'POST',
+      headers: hb.headers,
+      body: hb.rawBody,
+    });
+    assert.equal(replayRes.status, 409);
+
+    // 5. Partial close & multiple deal aggregation + rejected order filtering
+    const dealsPayload = {
+      balance: 101486,
+      equity: 101486,
+      orders: [
+        { ticket: '9001', symbol: 'EURUSD', orderType: 'BUY_LIMIT', state: 'REJECTED', volume: 2.0, priceOpen: 1.08 },
+      ],
+      positions: [
+        { positionId: '55001', symbol: 'EURUSD', direction: 'LONG', volume: 2.0, openPrice: 1.084, sl: 1.082, tp: 1.089, status: 'open' },
+      ],
+      deals: [
+        { dealTicket: '7001', positionId: '55001', orderTicket: '8001', symbol: 'EURUSD', direction: 'LONG', entryType: 'IN', volume: 2.0, price: 1.084, commission: -7.0, swap: 0, profit: 0, executedAt: '2026-12-01T08:00:00Z' },
+        { dealTicket: '7002', positionId: '55001', orderTicket: '8002', symbol: 'EURUSD', direction: 'LONG', entryType: 'OUT', volume: 1.0, price: 1.087, commission: -3.5, swap: 0, profit: 300, executedAt: '2026-12-01T09:00:00Z' },
+        { dealTicket: '7003', positionId: '55001', orderTicket: '8003', symbol: 'EURUSD', direction: 'LONG', entryType: 'OUT', volume: 1.0, price: 1.090, commission: -3.5, swap: -2.0, profit: 1202, executedAt: '2026-12-01T10:30:00Z' },
+      ],
+    };
+
+    const sync1 = makeEaHeaders(account.id, eaCredentials.apiToken, eaCredentials.signingSecret, dealsPayload);
+    const sync1Res = await fetch(`${app.baseUrl}/api/mt5/sync-event`, {
+      method: 'POST',
+      headers: sync1.headers,
+      body: sync1.rawBody,
+    });
+    assert.equal(sync1Res.status, 200);
+    const sync1Json = await sync1Res.json();
+    assert.equal(sync1Json.dealsProcessed, 3);
+
+    // Historical reconciliation with the exact same deals must prevent duplicates
+    const syncDup = makeEaHeaders(account.id, eaCredentials.apiToken, eaCredentials.signingSecret, dealsPayload);
+    const syncDupRes = await fetch(`${app.baseUrl}/api/mt5/sync-history`, {
+      method: 'POST',
+      headers: syncDup.headers,
+      body: syncDup.rawBody,
+    });
+    assert.equal(syncDupRes.status, 200);
+    const syncDupJson = await syncDupRes.json();
+    assert.equal(syncDupJson.dealsProcessed, 0);
+
+    // Verify aggregated trade record (1 trade, closed, net_pnl = 1502 - 14 - 2 = 1486)
+    const tradesRes = await fetch(`${app.baseUrl}/api/trades`, {
+      headers: { 'X-User-Id': 'user_a' },
+    });
+    const { trades } = await tradesRes.json();
+    assert.equal(trades.length, 1);
+    assert.equal(trades[0].status, 'closed');
+    assert.equal(trades[0].net_pnl, 1486);
+    assert.equal(trades[0].commission, -14);
+    assert.equal(trades[0].swap, -2);
+
+    // 6. User data isolation: User B sees 0 trades and cannot access User A's logs
+    const userBTrades = await fetch(`${app.baseUrl}/api/trades`, {
+      headers: { 'X-User-Id': 'user_b' },
+    });
+    const userBJson = await userBTrades.json();
+    assert.equal(userBJson.trades.length, 0);
+
+    const userBLogs = await fetch(`${app.baseUrl}/api/accounts/${account.id}/logs`, {
+      headers: { 'X-User-Id': 'user_b' },
+    });
+    assert.equal(userBLogs.status, 404);
+
+    // 7. Manual trade entry + Analytics accuracy
+    const manRes = await fetch(`${app.baseUrl}/api/trades`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'user_a' },
+      body: JSON.stringify({
+        accountId: account.id,
+        symbol: 'GBP/JPY',
+        direction: 'SHORT',
+        entryPrice: 191.5,
+        exitPrice: 192.0,
+        stopLoss: 192.0,
+        netPnl: -500,
+        rMultiple: -1.0,
+        setupName: 'MSS + FVG',
+      }),
+    });
+    assert.equal(manRes.status, 201);
+
+    const anaRes = await fetch(`${app.baseUrl}/api/analytics`, {
+      headers: { 'X-User-Id': 'user_a' },
+    });
+    const ana = await anaRes.json();
+    assert.equal(ana.summary.totalTrades, 2);
+    assert.equal(ana.summary.winRate, 50);
+    assert.equal(ana.summary.netPnl, 986);
+    assert.equal(ana.summary.profitFactor, 2.97);
+
+    // 8. Prop firm evaluation
+    const pfCreate = await fetch(`${app.baseUrl}/api/prop-firms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'user_a' },
+      body: JSON.stringify({
+        accountId: account.id,
+        firmName: 'FTMO',
+        accountLabel: 'FTMO 100K',
+        accountSize: 100000,
+        profitTargetPct: 10,
+        dailyLossLimitPct: 5,
+        maxDrawdownPct: 10,
+        minTradingDays: 4,
+      }),
+    });
+    assert.equal(pfCreate.status, 201);
+
+    const pfList = await fetch(`${app.baseUrl}/api/prop-firms`, {
+      headers: { 'X-User-Id': 'user_a' },
+    });
+    const { propFirms } = await pfList.json();
+    assert.equal(propFirms.length, 1);
+    assert.equal(propFirms[0].netPnl, 986);
+    assert.equal(propFirms[0].computedStatus, 'On Track');
+
+    // 9. Token rotation invalidates old token
+    const rotRes = await fetch(`${app.baseUrl}/api/accounts/${account.id}/rotate-token`, {
+      method: 'POST',
+      headers: { 'X-User-Id': 'user_a' },
+    });
+    assert.equal(rotRes.status, 200);
+
+    const oldTokenHb = makeEaHeaders(account.id, eaCredentials.apiToken, eaCredentials.signingSecret, {
+      balance: 101486,
+      equity: 101486,
+    });
+    const oldTokenRes = await fetch(`${app.baseUrl}/api/mt5/heartbeat`, {
+      method: 'POST',
+      headers: oldTokenHb.headers,
+      body: oldTokenHb.rawBody,
+    });
+    assert.equal(oldTokenRes.status, 401);
+  } finally {
+    await app.close();
+  }
+});

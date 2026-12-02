@@ -1,0 +1,133 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: #EEF4FD;
+    background-image:
+      radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.75), transparent 45%),
+      radial-gradient(circle at 86% 14%, rgba(29, 111, 242, 0.10), transparent 42%),
+      radial-gradient(circle at 75% 88%, rgba(14, 169, 107, 0.08), transparent 40%),
+      linear-gradient(165deg, #F4F8FF 0%, #E7F0FD 100%);
+    background-attachment: fixed;
+    color: #13223F;
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M4 2.5L19.5 12.2L12.3 13.8L8.9 20.5L4 2.5Z' fill='%2313223F' stroke='%23FFFFFF' stroke-width='1.8' stroke-linejoin='round'/%3E%3Ccircle cx='18' cy='18' r='2.5' fill='%231D6FF2'/%3E%3C/svg%3E") 4 2, auto;
+  }
+
+  html.dark body {
+    background-color: #0B1324;
+    background-image:
+      radial-gradient(circle at 15% 15%, rgba(29, 111, 242, 0.12), transparent 42%),
+      radial-gradient(circle at 85% 20%, rgba(14, 169, 107, 0.10), transparent 40%),
+      linear-gradient(165deg, #0B1324 0%, #0F1A30 100%);
+    color: #E6EEFC;
+  }
+
+  html.dark .bg-light-surface,
+  html.dark .bg-light-background {
+    background-color: #0B1324;
+  }
+
+  html.dark .bg-light-surface-container-lowest {
+    background-color: #131E35;
+    box-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.55);
+  }
+
+  html.dark .bg-light-surface-container-low {
+    background-color: #1A2744;
+  }
+
+  html.dark .bg-light-surface-container {
+    background-color: #213256;
+  }
+
+  html.dark .text-light-on-surface {
+    color: #E6EEFC;
+  }
+
+  html.dark .text-light-on-surface-variant {
+    color: #94A8CE;
+  }
+
+  html.dark .border-light-outline-variant {
+    border-color: #27375A;
+  }
+
+  a,
+  button,
+  select,
+  [role='button'],
+  [role='switch'],
+  .cursor-pointer {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M4 2.5L19.5 12.2L12.3 13.8L8.9 20.5L4 2.5Z' fill='%231D6FF2' stroke='%23FFFFFF' stroke-width='1.8' stroke-linejoin='round'/%3E%3Ccircle cx='18.5' cy='18.5' r='3' fill='%230EA96B' stroke='%23FFFFFF' stroke-width='1.2'/%3E%3C/svg%3E") 4 2, pointer;
+  }
+
+  input[type='text'],
+  input[type='number'],
+  input[type='email'],
+  input[type='password'],
+  textarea {
+    cursor: text;
+  }
+
+  input,
+  select,
+  textarea {
+    color-scheme: light;
+  }
+
+  input:focus,
+  select:focus,
+  textarea:focus {
+    outline: none;
+    border-color: #1D6FF2 !important;
+    box-shadow: 0 0 0 3px rgba(29, 111, 242, 0.16);
+  }
+}
+
+@layer utilities {
+  /* Crisp floating white cards with soft sky-blue diffused shadow */
+  .bg-light-surface-container-lowest {
+    background-color: #FFFFFF;
+    box-shadow:
+      0 10px 28px -10px rgba(29, 111, 242, 0.12),
+      0 2px 8px -2px rgba(19, 34, 63, 0.04);
+  }
+
+  /* Cobalt-to-sky blue gradient for primary CTA buttons */
+  a.bg-light-primary,
+  button.bg-light-primary {
+    background-image: linear-gradient(135deg, #1E6BF1 0%, #0D8BFF 100%);
+    box-shadow: 0 8px 20px -6px rgba(29, 111, 242, 0.45);
+  }
+
+  a.bg-light-primary:hover,
+  button.bg-light-primary:hover {
+    background-image: linear-gradient(135deg, #2B78FA 0%, #1C96FF 100%);
+    box-shadow: 0 10px 24px -6px rgba(29, 111, 242, 0.55);
+  }
+}
+
+.material-symbols-outlined,
+.material-symbols-rounded,
+.material-symbols-sharp,
+.material-icons {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}

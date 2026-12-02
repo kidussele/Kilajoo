@@ -1,0 +1,287 @@
+//+------------------------------------------------------------------+
+//|                                              KILAJO_Sync_EA.mq5  |
+//|                        KILAJO Automatic Trade Journaling EA      |
+//|                        Broker-Independent MQL5 Integration       |
+//+------------------------------------------------------------------+
+#property copyright "KILAJO Precision Ledger"
+#property version   "1.00"
+#property strict
+
+input string InpApiBaseUrl     = "https://api.kilajo.app"; // HTTPS KILAJO Backend URL
+input string InpAccountId      = "";                         // KILAJO Account ID
+input string InpApiToken       = "";                         // Per-Account API Token
+input string InpSigningSecret  = "";                         // Per-Account HMAC Signing Secret
+input int    InpHeartbeatSec   = 30;                         // Heartbeat & Reconciliation Interval (sec)
+input int    InpHistoryDays    = 30;                         // Historical Reconciliation Lookback (days)
+
+ulong  g_lastSyncedDealTicket = 0;
+datetime g_lastReconcileTime  = 0;
+
+//+------------------------------------------------------------------+
+//| Expert initialization function                                   |
+//+------------------------------------------------------------------+
+int OnInit()
+{
+   if(StringLen(InpAccountId) == 0 || StringLen(InpApiToken) == 0 || StringLen(InpSigningSecret) == 0)
+   {
+      Print("KILAJO Sync EA: Please configure InpAccountId, InpApiToken, and InpSigningSecret in EA inputs.");
+      return(INIT_PARAMETERS_INCORRECT);
+   }
+
+   EventSetTimer(MathMax(10, InpHeartbeatSec));
+   Print("KILAJO Sync EA initialized for Account #", AccountInfoInteger(ACCOUNT_LOGIN),
+         " on ", AccountInfoString(ACCOUNT_SERVER));
+
+   // Initial historical reconciliation on startup
+   ReconcileHistory();
+   SendHeartbeat();
+   return(INIT_SUCCEEDED);
+}
+
+//+------------------------------------------------------------------+
+//| Expert deinitialization function                                 |
+//+------------------------------------------------------------------+
+void OnDeinit(const int reason)
+{
+   EventKillTimer();
+   Print("KILAJO Sync EA stopped. Reason=", reason);
+}
+
+//+------------------------------------------------------------------+
+//| Timer event: Heartbeat + Historical Reconciliation               |
+//+------------------------------------------------------------------+
+void OnTimer()
+{
+   SendHeartbeat();
+   ReconcileHistory();
+}
+
+//+------------------------------------------------------------------+
+//| TradeTransaction event: Real-time capture                        |
+//+------------------------------------------------------------------+
+void OnTradeTransaction(const MqlTradeTransaction &trans,
+                        const MqlTradeRequest &request,
+                        const MqlTradeResult &result)
+{
+   if(trans.type == TRADE_TRANSACTION_DEAL_ADD)
+   {
+      ulong dealTicket = trans.deal;
+      if(dealTicket > 0 && HistoryDealSelect(dealTicket))
+      {
+         string payload = BuildSingleDealPayload(dealTicket);
+         PostSignedJson("/api/mt5/sync-event", payload);
+         if(dealTicket > g_lastSyncedDealTicket)
+            g_lastSyncedDealTicket = dealTicket;
+      }
+   }
+   else if(trans.type == TRADE_TRANSACTION_POSITION)
+   {
+      // Captures SL/TP modifications on open positions
+      string payload = BuildOpenPositionsPayload();
+      PostSignedJson("/api/mt5/sync-event", payload);
+   }
+   else if(trans.type == TRADE_TRANSACTION_ORDER_ADD ||
+           trans.type == TRADE_TRANSACTION_ORDER_UPDATE ||
+           trans.type == TRADE_TRANSACTION_ORDER_DELETE)
+   {
+      // Captures pending order placement, modification, or cancellation
+      string payload = BuildAccountTelemetryPrefix() + "}";
+      PostSignedJson("/api/mt5/sync-event", payload);
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Historical Reconciliation for missed events after disconnect     |
+//+------------------------------------------------------------------+
+void ReconcileHistory()
+{
+   datetime toTime   = TimeCurrent();
+   datetime fromTime = toTime - (InpHistoryDays * 86400);
+   if(!HistorySelect(fromTime, toTime))
+      return;
+
+   int total = HistoryDealsTotal();
+   string dealsJson = "";
+   int count = 0;
+
+   for(int i = 0; i < total; i++)
+   {
+      ulong ticket = HistoryDealGetTicket(i);
+      if(ticket == 0 || ticket <= g_lastSyncedDealTicket)
+         continue;
+
+      long entry = HistoryDealGetInteger(ticket, DEAL_ENTRY);
+      if(entry != DEAL_ENTRY_IN && entry != DEAL_ENTRY_OUT && entry != DEAL_ENTRY_INOUT)
+         continue;
+
+      if(count > 0) dealsJson += ",";
+      dealsJson += FormatDealJson(ticket);
+      count++;
+
+      if(ticket > g_lastSyncedDealTicket)
+         g_lastSyncedDealTicket = ticket;
+   }
+
+   if(count > 0)
+   {
+      string payload = BuildAccountTelemetryPrefix() + ",\"deals\":[" + dealsJson + "]}";
+      PostSignedJson("/api/mt5/sync-history", payload);
+   }
+   g_lastReconcileTime = toTime;
+}
+
+//+------------------------------------------------------------------+
+//| Heartbeat with Balance, Equity, Currency, Leverage, Broker       |
+//+------------------------------------------------------------------+
+void SendHeartbeat()
+{
+   string payload = BuildAccountTelemetryPrefix() + "}";
+   PostSignedJson("/api/mt5/heartbeat", payload);
+}
+
+string BuildAccountTelemetryPrefix()
+{
+   return StringFormat(
+      "{\"balance\":%.2f,\"equity\":%.2f,\"currency\":\"%s\",\"leverage\":%d,\"broker\":\"%s\",\"server\":\"%s\"",
+      AccountInfoDouble(ACCOUNT_BALANCE),
+      AccountInfoDouble(ACCOUNT_EQUITY),
+      AccountInfoString(ACCOUNT_CURRENCY),
+      (int)AccountInfoInteger(ACCOUNT_LEVERAGE),
+      AccountInfoString(ACCOUNT_COMPANY),
+      AccountInfoString(ACCOUNT_SERVER)
+   );
+}
+
+string BuildSingleDealPayload(ulong dealTicket)
+{
+   return BuildAccountTelemetryPrefix() + ",\"deals\":[" + FormatDealJson(dealTicket) + "]}";
+}
+
+string BuildOpenPositionsPayload()
+{
+   string posJson = "";
+   int total = PositionsTotal();
+   int count = 0;
+   for(int i = 0; i < total; i++)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0) continue;
+      string dir = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? "LONG" : "SHORT";
+      if(count > 0) posJson += ",";
+      posJson += StringFormat(
+         "{\"positionId\":\"%I64u\",\"symbol\":\"%s\",\"direction\":\"%s\",\"volume\":%.2f,\"openPrice\":%.5f,\"sl\":%.5f,\"tp\":%.5f,\"status\":\"open\"}",
+         PositionGetInteger(POSITION_IDENTIFIER),
+         PositionGetString(POSITION_SYMBOL),
+         dir,
+         PositionGetDouble(POSITION_VOLUME),
+         PositionGetDouble(POSITION_PRICE_OPEN),
+         PositionGetDouble(POSITION_SL),
+         PositionGetDouble(POSITION_TP)
+      );
+      count++;
+   }
+   return BuildAccountTelemetryPrefix() + ",\"positions\":[" + posJson + "]}";
+}
+
+string FormatDealJson(ulong ticket)
+{
+   long entry = HistoryDealGetInteger(ticket, DEAL_ENTRY);
+   string entryStr = (entry == DEAL_ENTRY_IN) ? "IN" : (entry == DEAL_ENTRY_OUT) ? "OUT" : "INOUT";
+   long dtype = HistoryDealGetInteger(ticket, DEAL_TYPE);
+   string dirStr = (dtype == DEAL_TYPE_BUY) ? "LONG" : "SHORT";
+   datetime execTs = (datetime)HistoryDealGetInteger(ticket, DEAL_TIME);
+
+   return StringFormat(
+      "{\"dealTicket\":\"%I64u\",\"positionId\":\"%I64u\",\"orderTicket\":\"%I64u\",\"symbol\":\"%s\",\"direction\":\"%s\",\"entryType\":\"%s\",\"volume\":%.2f,\"price\":%.5f,\"commission\":%.2f,\"swap\":%.2f,\"profit\":%.2f,\"executedAt\":\"%s\"}",
+      ticket,
+      HistoryDealGetInteger(ticket, DEAL_POSITION_ID),
+      HistoryDealGetInteger(ticket, DEAL_ORDER),
+      HistoryDealGetString(ticket, DEAL_SYMBOL),
+      dirStr,
+      entryStr,
+      HistoryDealGetDouble(ticket, DEAL_VOLUME),
+      HistoryDealGetDouble(ticket, DEAL_PRICE),
+      HistoryDealGetDouble(ticket, DEAL_COMMISSION),
+      HistoryDealGetDouble(ticket, DEAL_SWAP),
+      HistoryDealGetDouble(ticket, DEAL_PROFIT),
+      TimeToString(execTs, TIME_DATE|TIME_SECONDS)
+   );
+}
+
+//+------------------------------------------------------------------+
+//| HMAC-SHA256 Request Signing & WebRequest Transport               |
+//+------------------------------------------------------------------+
+string BytesToHex(const uchar &arr[])
+{
+   string out = "";
+   int n = ArraySize(arr);
+   for(int i = 0; i < n; i++)
+      out += StringFormat("%02x", arr[i]);
+   return out;
+}
+
+string ComputeHmacSha256(string secret, string message)
+{
+   uchar key[], msg[], ipad[64], opad[64], hash1[], hash2[];
+   StringToCharArray(secret, key, 0, WHOLE_ARRAY, CP_UTF8);
+   ArrayResize(key, ArraySize(key) - 1);
+   StringToCharArray(message, msg, 0, WHOLE_ARRAY, CP_UTF8);
+   ArrayResize(msg, ArraySize(msg) - 1);
+
+   if(ArraySize(key) > 64)
+   {
+      uchar hashedKey[];
+      CryptEncode(CRYPT_HASH_SHA256, key, hashedKey, hashedKey);
+      ArrayCopy(key, hashedKey);
+   }
+   ArrayInitialize(ipad, 0x36);
+   ArrayInitialize(opad, 0x5c);
+   for(int i = 0; i < ArraySize(key); i++)
+   {
+      ipad[i] ^= key[i];
+      opad[i] ^= key[i];
+   }
+
+   uchar inner[], outer[];
+   ArrayResize(inner, 64 + ArraySize(msg));
+   ArrayCopy(inner, ipad, 0, 0, 64);
+   ArrayCopy(inner, msg, 64, 0, ArraySize(msg));
+   CryptEncode(CRYPT_HASH_SHA256, inner, hash1, hash1);
+
+   ArrayResize(outer, 64 + ArraySize(hash1));
+   ArrayCopy(outer, opad, 0, 0, 64);
+   ArrayCopy(outer, hash1, 64, 0, ArraySize(hash1));
+   CryptEncode(CRYPT_HASH_SHA256, outer, hash2, hash2);
+
+   return BytesToHex(hash2);
+}
+
+bool PostSignedJson(string endpoint, string jsonBody)
+{
+   string url = InpApiBaseUrl + endpoint;
+   string ts  = IntegerToString((long)TimeGMT());
+   string nonce = IntegerToString((long)GetTickCount64()) + "_" + IntegerToString(MathRand());
+   string signature = ComputeHmacSha256(InpSigningSecret, ts + "." + nonce + "." + jsonBody);
+
+   string headers =
+      "Content-Type: application/json\r\n" +
+      "X-Kilajo-Account: " + InpAccountId + "\r\n" +
+      "X-Kilajo-Token: " + InpApiToken + "\r\n" +
+      "X-Kilajo-Timestamp: " + ts + "\r\n" +
+      "X-Kilajo-Nonce: " + nonce + "\r\n" +
+      "X-Kilajo-Signature: " + signature + "\r\n";
+
+   uchar post[], res[];
+   string resHeaders;
+   StringToCharArray(jsonBody, post, 0, WHOLE_ARRAY, CP_UTF8);
+   ArrayResize(post, ArraySize(post) - 1);
+
+   int status = WebRequest("POST", url, headers, 5000, post, res, resHeaders);
+   if(status < 200 || status >= 300)
+   {
+      Print("KILAJO Sync EA error [", endpoint, "] HTTP=", status, " Err=", GetLastError());
+      return false;
+   }
+   return true;
+}
+//+------------------------------------------------------------------+
