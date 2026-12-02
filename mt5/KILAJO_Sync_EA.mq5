@@ -97,39 +97,46 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
 //+------------------------------------------------------------------+
 void ReconcileHistory()
 {
-   datetime toTime   = TimeCurrent();
-   datetime fromTime = toTime - (InpHistoryDays * 86400);
-   if(!HistorySelect(fromTime, toTime))
-      return;
-
-   int total = HistoryDealsTotal();
+   datetime toTime   = TimeCurrent() + 86400;
+   datetime fromTime = TimeCurrent() - (InpHistoryDays * 86400);
    string dealsJson = "";
-   int count = 0;
+   ulong maxTicket = g_lastSyncedDealTicket;
+   int dealCount = 0;
 
-   for(int i = 0; i < total; i++)
+   if(HistorySelect(fromTime, toTime))
    {
-      ulong ticket = HistoryDealGetTicket(i);
-      if(ticket == 0 || ticket <= g_lastSyncedDealTicket)
-         continue;
+      int total = HistoryDealsTotal();
+      for(int i = 0; i < total; i++)
+      {
+         ulong ticket = HistoryDealGetTicket(i);
+         if(ticket == 0 || ticket <= g_lastSyncedDealTicket)
+            continue;
 
-      long entry = HistoryDealGetInteger(ticket, DEAL_ENTRY);
-      if(entry != DEAL_ENTRY_IN && entry != DEAL_ENTRY_OUT && entry != DEAL_ENTRY_INOUT)
-         continue;
+         long entry = HistoryDealGetInteger(ticket, DEAL_ENTRY);
+         if(entry != DEAL_ENTRY_IN && entry != DEAL_ENTRY_OUT && entry != DEAL_ENTRY_INOUT)
+            continue;
 
-      if(count > 0) dealsJson += ",";
-      dealsJson += FormatDealJson(ticket);
-      count++;
+         if(dealCount > 0) dealsJson += ",";
+         dealsJson += FormatDealJson(ticket);
+         dealCount++;
 
-      if(ticket > g_lastSyncedDealTicket)
-         g_lastSyncedDealTicket = ticket;
+         if(ticket > maxTicket)
+            maxTicket = ticket;
+      }
    }
 
-   if(count > 0)
+   string posJson = BuildOpenPositionsList();
+   if(dealCount > 0 || StringLen(posJson) > 0)
    {
-      string payload = BuildAccountTelemetryPrefix() + ",\"deals\":[" + dealsJson + "]}";
-      PostSignedJson("/api/mt5/sync-history", payload);
+      string payload = BuildAccountTelemetryPrefix() +
+                       ",\"positions\":[" + posJson + "]" +
+                       ",\"deals\":[" + dealsJson + "]}";
+      if(PostSignedJson("/api/mt5/sync-history", payload))
+      {
+         g_lastSyncedDealTicket = maxTicket;
+      }
    }
-   g_lastReconcileTime = toTime;
+   g_lastReconcileTime = TimeCurrent();
 }
 
 //+------------------------------------------------------------------+
@@ -159,7 +166,15 @@ string BuildSingleDealPayload(ulong dealTicket)
    return BuildAccountTelemetryPrefix() + ",\"deals\":[" + FormatDealJson(dealTicket) + "]}";
 }
 
-string BuildOpenPositionsPayload()
+string FormatIsoTime(datetime ts)
+{
+   string s = TimeToString(ts, TIME_DATE|TIME_SECONDS);
+   StringReplace(s, ".", "-");
+   StringReplace(s, " ", "T");
+   return s + "Z";
+}
+
+string BuildOpenPositionsList()
 {
    string posJson = "";
    int total = PositionsTotal();
@@ -169,20 +184,27 @@ string BuildOpenPositionsPayload()
       ulong ticket = PositionGetTicket(i);
       if(ticket == 0) continue;
       string dir = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? "LONG" : "SHORT";
+      datetime openTs = (datetime)PositionGetInteger(POSITION_TIME);
       if(count > 0) posJson += ",";
       posJson += StringFormat(
-         "{\"positionId\":\"%I64u\",\"symbol\":\"%s\",\"direction\":\"%s\",\"volume\":%.2f,\"openPrice\":%.5f,\"sl\":%.5f,\"tp\":%.5f,\"status\":\"open\"}",
+         "{\"positionId\":\"%I64u\",\"symbol\":\"%s\",\"direction\":\"%s\",\"volume\":%.2f,\"openPrice\":%.5f,\"sl\":%.5f,\"tp\":%.5f,\"status\":\"open\",\"openedAt\":\"%s\"}",
          PositionGetInteger(POSITION_IDENTIFIER),
          PositionGetString(POSITION_SYMBOL),
          dir,
          PositionGetDouble(POSITION_VOLUME),
          PositionGetDouble(POSITION_PRICE_OPEN),
          PositionGetDouble(POSITION_SL),
-         PositionGetDouble(POSITION_TP)
+         PositionGetDouble(POSITION_TP),
+         FormatIsoTime(openTs)
       );
       count++;
    }
-   return BuildAccountTelemetryPrefix() + ",\"positions\":[" + posJson + "]}";
+   return posJson;
+}
+
+string BuildOpenPositionsPayload()
+{
+   return BuildAccountTelemetryPrefix() + ",\"positions\":[" + BuildOpenPositionsList() + "]}";
 }
 
 string FormatDealJson(ulong ticket)
@@ -206,7 +228,7 @@ string FormatDealJson(ulong ticket)
       HistoryDealGetDouble(ticket, DEAL_COMMISSION),
       HistoryDealGetDouble(ticket, DEAL_SWAP),
       HistoryDealGetDouble(ticket, DEAL_PROFIT),
-      TimeToString(execTs, TIME_DATE|TIME_SECONDS)
+      FormatIsoTime(execTs)
    );
 }
 
