@@ -1,5 +1,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { URL } from 'node:url';
 import { openDatabase, ensureUserAndDefaults } from './db.mjs';
 import { createRateLimiter, generateCredentials, verifyEaSignature } from './security.mjs';
@@ -66,6 +68,29 @@ export function createKilajoApp(dbPath) {
       // Health check
       if (method === 'GET' && pathname === '/api/health') {
         return sendJson(res, 200, { status: 'ok', service: 'kilajo-api', timestamp: new Date().toISOString() });
+      }
+
+      // Serve built frontend (dist/) for non-API GET requests when available
+      if (method === 'GET' && !pathname.startsWith('/api/')) {
+        const distDir = path.resolve(process.cwd(), 'dist');
+        const safeRel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+        let filePath = path.join(distDir, safeRel);
+        if (!filePath.startsWith(distDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+          filePath = path.join(distDir, 'index.html');
+        }
+        if (fs.existsSync(filePath)) {
+          const ext = path.extname(filePath).toLowerCase();
+          const mimeTypes = {
+            '.html': 'text/html; charset=utf-8',
+            '.js': 'application/javascript; charset=utf-8',
+            '.css': 'text/css; charset=utf-8',
+            '.png': 'image/png',
+            '.svg': 'image/svg+xml',
+            '.json': 'application/json; charset=utf-8',
+          };
+          res.writeHead(200, { 'Content-Type': mimeTypes[ext] || 'application/octet-stream' });
+          return fs.createReadStream(filePath).pipe(res);
+        }
       }
 
       const rawBody = ['POST', 'PUT', 'PATCH'].includes(method) ? await readRawBody(req) : '';
