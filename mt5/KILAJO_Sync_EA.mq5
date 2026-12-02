@@ -24,7 +24,9 @@ int OnInit()
 {
    if(StringLen(InpAccountId) == 0 || StringLen(InpApiToken) == 0 || StringLen(InpSigningSecret) == 0)
    {
-      Print("KILAJO Sync EA: Please configure InpAccountId, InpApiToken, and InpSigningSecret in EA inputs.");
+      string msg = "KILAJO Sync EA: Please enter InpAccountId, InpApiToken, and InpSigningSecret in the Inputs tab.";
+      Print(msg);
+      Alert(msg);
       return(INIT_PARAMETERS_INCORRECT);
    }
 
