@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+*.tsbuildinfo
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+.envexample
+.env*
+*.env
+.env.example
+
+# Local SQLite database & runtime data
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+
+# MetaTrader compiled binaries
+*.ex5
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
