@@ -21,7 +21,7 @@ export function signPayload(secret, timestamp, nonce, bodyString) {
   return crypto.createHmac('sha256', secret).update(message).digest('hex');
 }
 
-export function verifyEaSignature({
+export async function verifyEaSignature({
   db,
   accountId,
   tokenHeader,
@@ -44,9 +44,10 @@ export function verifyEaSignature({
     return { ok: false, status: 401, error: 'Request timestamp outside replay window' };
   }
 
-  const cred = db
-    .prepare('SELECT * FROM mt5_credentials WHERE account_id = ? AND is_active = 1')
-    .get(accountId);
+  const cred = await db.get(
+    'SELECT * FROM mt5_credentials WHERE account_id = ? AND is_active = 1',
+    [accountId]
+  );
   if (!cred) {
     return { ok: false, status: 401, error: 'Unknown or inactive MT5 account' };
   }
@@ -65,17 +66,17 @@ export function verifyEaSignature({
 
   // Replay protection via nonce uniqueness
   try {
-    db.prepare('INSERT INTO used_nonces (account_id, nonce, created_at) VALUES (?, ?, ?)').run(
+    await db.run('INSERT INTO used_nonces (account_id, nonce, created_at) VALUES (?, ?, ?)', [
       accountId,
       nonceHeader,
-      nowSec
-    );
+      nowSec,
+    ]);
   } catch {
     return { ok: false, status: 409, error: 'Duplicate nonce (replay detected)' };
   }
 
   // Prune expired nonces older than 10 minutes
-  db.prepare('DELETE FROM used_nonces WHERE created_at < ?').run(nowSec - maxSkewSeconds * 2);
+  await db.run('DELETE FROM used_nonces WHERE created_at < ?', [nowSec - maxSkewSeconds * 2]);
 
   return { ok: true, credential: cred };
 }
