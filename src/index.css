@@ -32,36 +32,6 @@
     color: #E6EEFC;
   }
 
-  html.dark .bg-light-surface,
-  html.dark .bg-light-background {
-    background-color: #0B1324;
-  }
-
-  html.dark .bg-light-surface-container-lowest {
-    background-color: #131E35;
-    box-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.55);
-  }
-
-  html.dark .bg-light-surface-container-low {
-    background-color: #1A2744;
-  }
-
-  html.dark .bg-light-surface-container {
-    background-color: #213256;
-  }
-
-  html.dark .text-light-on-surface {
-    color: #E6EEFC;
-  }
-
-  html.dark .text-light-on-surface-variant {
-    color: #94A8CE;
-  }
-
-  html.dark .border-light-outline-variant {
-    border-color: #27375A;
-  }
-
   a,
   button,
   select,
@@ -101,6 +71,46 @@
     box-shadow:
       0 10px 28px -10px rgba(29, 111, 242, 0.12),
       0 2px 8px -2px rgba(19, 34, 63, 0.04);
+  }
+
+  html.dark .bg-light-surface,
+  html.dark .bg-light-background {
+    background-color: #0B1324;
+  }
+
+  html.dark .bg-light-surface-container-lowest {
+    background-color: #131E35;
+    box-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.55);
+  }
+
+  html.dark .bg-light-surface-container-lowest\/90 {
+    background-color: rgba(15, 26, 48, 0.94);
+  }
+
+  html.dark .bg-light-surface-container-low {
+    background-color: #1A2744;
+  }
+
+  html.dark .bg-light-surface-container {
+    background-color: #213256;
+  }
+
+  html.dark .text-light-on-surface {
+    color: #E6EEFC;
+  }
+
+  html.dark .text-light-on-surface-variant {
+    color: #94A8CE;
+  }
+
+  html.dark .border-light-outline-variant {
+    border-color: #27375A;
+  }
+
+  html.dark input,
+  html.dark select,
+  html.dark textarea {
+    color-scheme: dark;
   }
 
   /* Cobalt-to-sky blue gradient for primary CTA buttons */

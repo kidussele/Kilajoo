@@ -303,7 +303,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
 
       {/* Main Shell */}
       <div className="flex-1 min-w-0 flex flex-col pb-16 lg:pb-0">
-        <header className="sticky top-0 z-30 h-16 bg-light-surface-container-lowest/90 backdrop-blur-md border-b border-light-outline-variant px-gutter-md md:px-gutter-lg flex items-center justify-between gap-gutter-sm">
+        <header className="sticky top-0 z-30 h-16 bg-light-surface-container-lowest/90 dark:bg-[#0F1A30]/95 backdrop-blur-md border-b border-light-outline-variant dark:border-[#27375A] px-gutter-md md:px-gutter-lg flex items-center justify-between gap-gutter-sm">
           <div className="flex items-center gap-gutter-sm min-w-0">
             <button
               type="button"
