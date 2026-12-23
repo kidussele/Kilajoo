@@ -46,6 +46,11 @@ export const KilajoJournal: React.FC = () => {
   const [logModalOpen, setLogModalOpen] = useState(false);
   const [editingTrade, setEditingTrade] = useState<ApiTrade | null>(null);
   const [viewingTrade, setViewingTrade] = useState<ApiTrade | null>(null);
+  const [chartLightbox, setChartLightbox] = useState<{
+    trade: ApiTrade;
+    tab: 'before' | 'after' | 'compare';
+    zoom: number;
+  } | null>(null);
 
   useEffect(() => {
     if (!selected && trades.length > 0) {
@@ -660,34 +665,42 @@ export const KilajoJournal: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Inline Chart Screenshots Preview */}
+                {/* Inline Chart Screenshots Preview (TradingView-style clickable cards) */}
                 {(viewingTrade.screenshot_before || viewingTrade.screenshot_after) && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
                     {viewingTrade.screenshot_before && (
-                      <a
-                        href={viewingTrade.screenshot_before}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden hover:border-light-primary transition-colors flex flex-col shadow-sm"
+                      <button
+                        type="button"
+                        onClick={() => setChartLightbox({ trade: viewingTrade, tab: 'before', zoom: 1 })}
+                        className="rounded-2xl bg-[#131722] border border-[#2A2E39] overflow-hidden hover:border-[#2962FF] transition-colors flex flex-col text-left shadow-sm group"
                       >
-                        <span className="px-3 py-1.5 font-label text-[11px] text-light-primary border-b border-light-outline-variant">
-                          Before Entry Chart ↗
-                        </span>
-                        <img src={viewingTrade.screenshot_before} alt="Before trade chart" className="w-full h-36 object-cover" />
-                      </a>
+                        <div className="px-3 py-1.5 w-full flex items-center justify-between border-b border-[#2A2E39] bg-[#1E222D] text-[#D1D4DC]">
+                          <span className="font-label text-[11px] font-semibold">Before Entry Chart</span>
+                          <span className="font-mono text-[10px] text-[#2962FF] group-hover:underline">Expand View ⤢</span>
+                        </div>
+                        <img
+                          src={viewingTrade.screenshot_before}
+                          alt="Before trade chart"
+                          className="w-full h-48 object-contain bg-[#131722]"
+                        />
+                      </button>
                     )}
                     {viewingTrade.screenshot_after && (
-                      <a
-                        href={viewingTrade.screenshot_after}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden hover:border-light-primary transition-colors flex flex-col shadow-sm"
+                      <button
+                        type="button"
+                        onClick={() => setChartLightbox({ trade: viewingTrade, tab: 'after', zoom: 1 })}
+                        className="rounded-2xl bg-[#131722] border border-[#2A2E39] overflow-hidden hover:border-[#2962FF] transition-colors flex flex-col text-left shadow-sm group"
                       >
-                        <span className="px-3 py-1.5 font-label text-[11px] text-light-primary border-b border-light-outline-variant">
-                          After Close Chart ↗
-                        </span>
-                        <img src={viewingTrade.screenshot_after} alt="After trade chart" className="w-full h-36 object-cover" />
-                      </a>
+                        <div className="px-3 py-1.5 w-full flex items-center justify-between border-b border-[#2A2E39] bg-[#1E222D] text-[#D1D4DC]">
+                          <span className="font-label text-[11px] font-semibold">After Close Chart</span>
+                          <span className="font-mono text-[10px] text-[#2962FF] group-hover:underline">Expand View ⤢</span>
+                        </div>
+                        <img
+                          src={viewingTrade.screenshot_after}
+                          alt="After trade chart"
+                          className="w-full h-48 object-contain bg-[#131722]"
+                        />
+                      </button>
                     )}
                   </div>
                 )}
@@ -731,6 +744,142 @@ export const KilajoJournal: React.FC = () => {
           </div>
         );
       })()}
+
+      {/* TradingView-Style Fullscreen Chart Viewer */}
+      {chartLightbox && (
+        <div
+          className="fixed inset-0 z-[60] bg-[#0B0E14]/95 backdrop-blur-md flex flex-col"
+          onClick={() => setChartLightbox(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <header
+            className="px-gutter-lg py-3 bg-[#1E222D] border-b border-[#2A2E39] text-[#D1D4DC] flex flex-wrap items-center justify-between gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-display font-bold text-white text-title-md">
+                {chartLightbox.trade.symbol} • {chartLightbox.trade.direction}
+              </span>
+              <span className="font-mono text-[12px] text-[#787B86]">
+                Entry {chartLightbox.trade.entry_price} • Exit {chartLightbox.trade.exit_price ?? 'Open'} • SL {formatOptionalPrice(chartLightbox.trade.stop_loss) || '—'} • TP {formatOptionalPrice(chartLightbox.trade.take_profit) || '—'}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded font-mono text-[12px] font-bold ${
+                  chartLightbox.trade.net_pnl >= 0 ? 'bg-[#089981]/20 text-[#089981]' : 'bg-[#F23645]/20 text-[#F23645]'
+                }`}
+              >
+                {chartLightbox.trade.net_pnl >= 0 ? '+' : '-'}${Math.abs(chartLightbox.trade.net_pnl).toFixed(2)}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1 bg-[#131722] p-1 rounded-lg border border-[#2A2E39]">
+                {chartLightbox.trade.screenshot_before && (
+                  <button
+                    type="button"
+                    onClick={() => setChartLightbox({ ...chartLightbox, tab: 'before' })}
+                    className={`px-3 py-1 rounded text-[11px] font-label ${
+                      chartLightbox.tab === 'before' ? 'bg-[#2962FF] text-white' : 'text-[#787B86] hover:text-white'
+                    }`}
+                  >
+                    Before Entry
+                  </button>
+                )}
+                {chartLightbox.trade.screenshot_after && (
+                  <button
+                    type="button"
+                    onClick={() => setChartLightbox({ ...chartLightbox, tab: 'after' })}
+                    className={`px-3 py-1 rounded text-[11px] font-label ${
+                      chartLightbox.tab === 'after' ? 'bg-[#2962FF] text-white' : 'text-[#787B86] hover:text-white'
+                    }`}
+                  >
+                    After Close
+                  </button>
+                )}
+                {chartLightbox.trade.screenshot_before && chartLightbox.trade.screenshot_after && (
+                  <button
+                    type="button"
+                    onClick={() => setChartLightbox({ ...chartLightbox, tab: 'compare', zoom: 1 })}
+                    className={`px-3 py-1 rounded text-[11px] font-label ${
+                      chartLightbox.tab === 'compare' ? 'bg-[#2962FF] text-white' : 'text-[#787B86] hover:text-white'
+                    }`}
+                  >
+                    Side-by-Side
+                  </button>
+                )}
+              </div>
+
+              {chartLightbox.tab !== 'compare' && (
+                <div className="flex items-center gap-1 bg-[#131722] p-1 rounded-lg border border-[#2A2E39] font-mono text-[11px]">
+                  {[1, 1.5, 2].map((z) => (
+                    <button
+                      key={z}
+                      type="button"
+                      onClick={() => setChartLightbox({ ...chartLightbox, zoom: z })}
+                      className={`px-2 py-1 rounded ${
+                        chartLightbox.zoom === z ? 'bg-[#2A2E39] text-white' : 'text-[#787B86] hover:text-white'
+                      }`}
+                    >
+                      {Math.round(z * 100)}%
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setChartLightbox(null)}
+                className="w-8 h-8 rounded-lg bg-[#2A2E39] hover:bg-[#363A45] text-white flex items-center justify-center"
+                aria-label="Close chart viewer"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+              </button>
+            </div>
+          </header>
+
+          <div
+            className="flex-1 overflow-auto p-gutter-lg flex items-center justify-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {chartLightbox.tab === 'compare' ? (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-gutter-md w-full max-w-7xl">
+                <div className="rounded-xl border border-[#2A2E39] bg-[#131722] overflow-hidden">
+                  <div className="px-3 py-1.5 bg-[#1E222D] text-[#D1D4DC] font-label text-[11px] border-b border-[#2A2E39]">
+                    Before Entry
+                  </div>
+                  <img
+                    src={chartLightbox.trade.screenshot_before}
+                    alt="Before entry chart"
+                    className="w-full max-h-[75vh] object-contain"
+                  />
+                </div>
+                <div className="rounded-xl border border-[#2A2E39] bg-[#131722] overflow-hidden">
+                  <div className="px-3 py-1.5 bg-[#1E222D] text-[#D1D4DC] font-label text-[11px] border-b border-[#2A2E39]">
+                    After Close
+                  </div>
+                  <img
+                    src={chartLightbox.trade.screenshot_after}
+                    alt="After close chart"
+                    className="w-full max-h-[75vh] object-contain"
+                  />
+                </div>
+              </div>
+            ) : (
+              <img
+                src={
+                  chartLightbox.tab === 'after'
+                    ? chartLightbox.trade.screenshot_after
+                    : chartLightbox.trade.screenshot_before
+                }
+                alt="Trade chart fullscreen"
+                style={{ transform: `scale(${chartLightbox.zoom})`, transformOrigin: 'center center' }}
+                className="max-w-full max-h-[82vh] object-contain rounded-xl border border-[#2A2E39] shadow-2xl transition-transform duration-150"
+              />
+            )}
+          </div>
+        </div>
+      )}
     </WorkspaceShell>
   );
 };

@@ -75,12 +75,10 @@ async function checkAndCaptureTrades() {
 
       const needsBefore =
         (t.status === 'open' || t.status === 'partial' || t.status === 'closed') &&
-        !t.screenshot_before &&
         !capturedKeys[`${t.id}:before`];
 
       const needsAfter =
         t.status === 'closed' &&
-        !t.screenshot_after &&
         !capturedKeys[`${t.id}:after`];
 
       if (!needsBefore && !needsAfter) continue;
