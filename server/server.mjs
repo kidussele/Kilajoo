@@ -200,11 +200,23 @@ export async function handleApiRequest(req, res, db, rateLimit) {
           return sendJson(res, 404, { error: 'Target trade not found for screenshot' });
         }
         const col = kind === 'after' ? 'screenshot_after' : 'screenshot_before';
+        const mt5Col = kind === 'after' ? 'mt5_screenshot_after' : 'mt5_screenshot_before';
         const existingVal = kind === 'after' ? trade.screenshot_after : trade.screenshot_before;
-        // Preserve TradingView screenshot if already captured unless overwrite=true
+        const now = new Date().toISOString();
+        // Always save to mt5_screenshot_*, and also populate screenshot_* if empty
         if (!existingVal || body.overwrite === true) {
-          const now = new Date().toISOString();
-          await db.run(`UPDATE trades SET ${col} = ?, updated_at = ? WHERE id = ?`, [imageDataUrl, now, trade.id]);
+          await db.run(`UPDATE trades SET ${mt5Col} = ?, ${col} = ?, updated_at = ? WHERE id = ?`, [
+            imageDataUrl,
+            imageDataUrl,
+            now,
+            trade.id,
+          ]);
+        } else {
+          await db.run(`UPDATE trades SET ${mt5Col} = ?, updated_at = ? WHERE id = ?`, [
+            imageDataUrl,
+            now,
+            trade.id,
+          ]);
         }
         return sendJson(res, 200, { ok: true, tradeId: trade.id, kind });
       }

@@ -48,7 +48,7 @@ export const KilajoJournal: React.FC = () => {
   const [viewingTrade, setViewingTrade] = useState<ApiTrade | null>(null);
   const [chartLightbox, setChartLightbox] = useState<{
     trade: ApiTrade;
-    tab: 'before' | 'after' | 'compare';
+    tab: 'tv_before' | 'tv_after' | 'mt5_before' | 'mt5_after' | 'compare';
     zoom: number;
   } | null>(null);
 
@@ -665,42 +665,101 @@ export const KilajoJournal: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Inline Chart Screenshots Preview (TradingView-style clickable cards) */}
-                {(viewingTrade.screenshot_before || viewingTrade.screenshot_after) && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
-                    {viewingTrade.screenshot_before && (
-                      <button
-                        type="button"
-                        onClick={() => setChartLightbox({ trade: viewingTrade, tab: 'before', zoom: 1 })}
-                        className="rounded-2xl bg-[#131722] border border-[#2A2E39] overflow-hidden hover:border-[#2962FF] transition-colors flex flex-col text-left shadow-sm group"
-                      >
-                        <div className="px-3 py-1.5 w-full flex items-center justify-between border-b border-[#2A2E39] bg-[#1E222D] text-[#D1D4DC]">
-                          <span className="font-label text-[11px] font-semibold">Before Entry Chart</span>
-                          <span className="font-mono text-[10px] text-[#2962FF] group-hover:underline">Expand View ⤢</span>
-                        </div>
-                        <img
-                          src={viewingTrade.screenshot_before}
-                          alt="Before trade chart"
-                          className="w-full h-48 object-contain bg-[#131722]"
-                        />
-                      </button>
+                {/* Inline Chart Screenshots Preview (Both TradingView & MT5) */}
+                {(viewingTrade.screenshot_before ||
+                  viewingTrade.screenshot_after ||
+                  viewingTrade.mt5_screenshot_before ||
+                  viewingTrade.mt5_screenshot_after) && (
+                  <div className="flex flex-col gap-gutter-sm">
+                    {(viewingTrade.screenshot_before || viewingTrade.screenshot_after) && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+                        {viewingTrade.screenshot_before && (
+                          <button
+                            type="button"
+                            onClick={() => setChartLightbox({ trade: viewingTrade, tab: 'tv_before', zoom: 1 })}
+                            className="rounded-2xl bg-[#131722] border border-[#2A2E39] overflow-hidden hover:border-[#2962FF] transition-colors flex flex-col text-left shadow-sm group"
+                          >
+                            <div className="px-3 py-1.5 w-full flex items-center justify-between border-b border-[#2A2E39] bg-[#1E222D] text-[#D1D4DC]">
+                              <span className="font-label text-[11px] font-semibold">
+                                {viewingTrade.mt5_screenshot_before && viewingTrade.mt5_screenshot_before !== viewingTrade.screenshot_before
+                                  ? 'TradingView • Before Entry'
+                                  : 'Before Entry Chart'}
+                              </span>
+                              <span className="font-mono text-[10px] text-[#2962FF] group-hover:underline">Expand View ⤢</span>
+                            </div>
+                            <img
+                              src={viewingTrade.screenshot_before}
+                              alt="Before trade chart"
+                              className="w-full h-48 object-contain bg-[#131722]"
+                            />
+                          </button>
+                        )}
+                        {viewingTrade.screenshot_after && (
+                          <button
+                            type="button"
+                            onClick={() => setChartLightbox({ trade: viewingTrade, tab: 'tv_after', zoom: 1 })}
+                            className="rounded-2xl bg-[#131722] border border-[#2A2E39] overflow-hidden hover:border-[#2962FF] transition-colors flex flex-col text-left shadow-sm group"
+                          >
+                            <div className="px-3 py-1.5 w-full flex items-center justify-between border-b border-[#2A2E39] bg-[#1E222D] text-[#D1D4DC]">
+                              <span className="font-label text-[11px] font-semibold">
+                                {viewingTrade.mt5_screenshot_after && viewingTrade.mt5_screenshot_after !== viewingTrade.screenshot_after
+                                  ? 'TradingView • After Close'
+                                  : 'After Close Chart'}
+                              </span>
+                              <span className="font-mono text-[10px] text-[#2962FF] group-hover:underline">Expand View ⤢</span>
+                            </div>
+                            <img
+                              src={viewingTrade.screenshot_after}
+                              alt="After trade chart"
+                              className="w-full h-48 object-contain bg-[#131722]"
+                            />
+                          </button>
+                        )}
+                      </div>
                     )}
-                    {viewingTrade.screenshot_after && (
-                      <button
-                        type="button"
-                        onClick={() => setChartLightbox({ trade: viewingTrade, tab: 'after', zoom: 1 })}
-                        className="rounded-2xl bg-[#131722] border border-[#2A2E39] overflow-hidden hover:border-[#2962FF] transition-colors flex flex-col text-left shadow-sm group"
-                      >
-                        <div className="px-3 py-1.5 w-full flex items-center justify-between border-b border-[#2A2E39] bg-[#1E222D] text-[#D1D4DC]">
-                          <span className="font-label text-[11px] font-semibold">After Close Chart</span>
-                          <span className="font-mono text-[10px] text-[#2962FF] group-hover:underline">Expand View ⤢</span>
-                        </div>
-                        <img
-                          src={viewingTrade.screenshot_after}
-                          alt="After trade chart"
-                          className="w-full h-48 object-contain bg-[#131722]"
-                        />
-                      </button>
+
+                    {((viewingTrade.mt5_screenshot_before &&
+                      viewingTrade.mt5_screenshot_before !== viewingTrade.screenshot_before) ||
+                      (viewingTrade.mt5_screenshot_after &&
+                        viewingTrade.mt5_screenshot_after !== viewingTrade.screenshot_after)) && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+                        {viewingTrade.mt5_screenshot_before &&
+                          viewingTrade.mt5_screenshot_before !== viewingTrade.screenshot_before && (
+                            <button
+                              type="button"
+                              onClick={() => setChartLightbox({ trade: viewingTrade, tab: 'mt5_before', zoom: 1 })}
+                              className="rounded-2xl bg-[#131722] border border-[#2A2E39] overflow-hidden hover:border-[#2962FF] transition-colors flex flex-col text-left shadow-sm group"
+                            >
+                              <div className="px-3 py-1.5 w-full flex items-center justify-between border-b border-[#2A2E39] bg-[#1E222D] text-[#D1D4DC]">
+                                <span className="font-label text-[11px] font-semibold">MT5 • Before Entry</span>
+                                <span className="font-mono text-[10px] text-[#2962FF] group-hover:underline">Expand View ⤢</span>
+                              </div>
+                              <img
+                                src={viewingTrade.mt5_screenshot_before}
+                                alt="MT5 Before trade chart"
+                                className="w-full h-48 object-contain bg-[#131722]"
+                              />
+                            </button>
+                          )}
+                        {viewingTrade.mt5_screenshot_after &&
+                          viewingTrade.mt5_screenshot_after !== viewingTrade.screenshot_after && (
+                            <button
+                              type="button"
+                              onClick={() => setChartLightbox({ trade: viewingTrade, tab: 'mt5_after', zoom: 1 })}
+                              className="rounded-2xl bg-[#131722] border border-[#2A2E39] overflow-hidden hover:border-[#2962FF] transition-colors flex flex-col text-left shadow-sm group"
+                            >
+                              <div className="px-3 py-1.5 w-full flex items-center justify-between border-b border-[#2A2E39] bg-[#1E222D] text-[#D1D4DC]">
+                                <span className="font-label text-[11px] font-semibold">MT5 • After Close</span>
+                                <span className="font-mono text-[10px] text-[#2962FF] group-hover:underline">Expand View ⤢</span>
+                              </div>
+                              <img
+                                src={viewingTrade.mt5_screenshot_after}
+                                alt="MT5 After trade chart"
+                                className="w-full h-48 object-contain bg-[#131722]"
+                              />
+                            </button>
+                          )}
+                      </div>
                     )}
                   </div>
                 )}
@@ -774,13 +833,13 @@ export const KilajoJournal: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 bg-[#131722] p-1 rounded-lg border border-[#2A2E39]">
+              <div className="flex flex-wrap items-center gap-1 bg-[#131722] p-1 rounded-lg border border-[#2A2E39]">
                 {chartLightbox.trade.screenshot_before && (
                   <button
                     type="button"
-                    onClick={() => setChartLightbox({ ...chartLightbox, tab: 'before' })}
+                    onClick={() => setChartLightbox({ ...chartLightbox, tab: 'tv_before' })}
                     className={`px-3 py-1 rounded text-[11px] font-label ${
-                      chartLightbox.tab === 'before' ? 'bg-[#2962FF] text-white' : 'text-[#787B86] hover:text-white'
+                      chartLightbox.tab === 'tv_before' ? 'bg-[#2962FF] text-white' : 'text-[#787B86] hover:text-white'
                     }`}
                   >
                     Before Entry
@@ -789,25 +848,47 @@ export const KilajoJournal: React.FC = () => {
                 {chartLightbox.trade.screenshot_after && (
                   <button
                     type="button"
-                    onClick={() => setChartLightbox({ ...chartLightbox, tab: 'after' })}
+                    onClick={() => setChartLightbox({ ...chartLightbox, tab: 'tv_after' })}
                     className={`px-3 py-1 rounded text-[11px] font-label ${
-                      chartLightbox.tab === 'after' ? 'bg-[#2962FF] text-white' : 'text-[#787B86] hover:text-white'
+                      chartLightbox.tab === 'tv_after' ? 'bg-[#2962FF] text-white' : 'text-[#787B86] hover:text-white'
                     }`}
                   >
                     After Close
                   </button>
                 )}
-                {chartLightbox.trade.screenshot_before && chartLightbox.trade.screenshot_after && (
-                  <button
-                    type="button"
-                    onClick={() => setChartLightbox({ ...chartLightbox, tab: 'compare', zoom: 1 })}
-                    className={`px-3 py-1 rounded text-[11px] font-label ${
-                      chartLightbox.tab === 'compare' ? 'bg-[#2962FF] text-white' : 'text-[#787B86] hover:text-white'
-                    }`}
-                  >
-                    Side-by-Side
-                  </button>
-                )}
+                {chartLightbox.trade.mt5_screenshot_before &&
+                  chartLightbox.trade.mt5_screenshot_before !== chartLightbox.trade.screenshot_before && (
+                    <button
+                      type="button"
+                      onClick={() => setChartLightbox({ ...chartLightbox, tab: 'mt5_before' })}
+                      className={`px-3 py-1 rounded text-[11px] font-label ${
+                        chartLightbox.tab === 'mt5_before' ? 'bg-[#2962FF] text-white' : 'text-[#787B86] hover:text-white'
+                      }`}
+                    >
+                      MT5 Before
+                    </button>
+                  )}
+                {chartLightbox.trade.mt5_screenshot_after &&
+                  chartLightbox.trade.mt5_screenshot_after !== chartLightbox.trade.screenshot_after && (
+                    <button
+                      type="button"
+                      onClick={() => setChartLightbox({ ...chartLightbox, tab: 'mt5_after' })}
+                      className={`px-3 py-1 rounded text-[11px] font-label ${
+                        chartLightbox.tab === 'mt5_after' ? 'bg-[#2962FF] text-white' : 'text-[#787B86] hover:text-white'
+                      }`}
+                    >
+                      MT5 After
+                    </button>
+                  )}
+                <button
+                  type="button"
+                  onClick={() => setChartLightbox({ ...chartLightbox, tab: 'compare', zoom: 1 })}
+                  className={`px-3 py-1 rounded text-[11px] font-label ${
+                    chartLightbox.tab === 'compare' ? 'bg-[#2962FF] text-white' : 'text-[#787B86] hover:text-white'
+                  }`}
+                >
+                  Compare All
+                </button>
               </div>
 
               {chartLightbox.tab !== 'compare' && (
@@ -844,32 +925,43 @@ export const KilajoJournal: React.FC = () => {
           >
             {chartLightbox.tab === 'compare' ? (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-gutter-md w-full max-w-7xl">
-                <div className="rounded-xl border border-[#2A2E39] bg-[#131722] overflow-hidden">
-                  <div className="px-3 py-1.5 bg-[#1E222D] text-[#D1D4DC] font-label text-[11px] border-b border-[#2A2E39]">
-                    Before Entry
-                  </div>
-                  <img
-                    src={chartLightbox.trade.screenshot_before}
-                    alt="Before entry chart"
-                    className="w-full max-h-[75vh] object-contain"
-                  />
-                </div>
-                <div className="rounded-xl border border-[#2A2E39] bg-[#131722] overflow-hidden">
-                  <div className="px-3 py-1.5 bg-[#1E222D] text-[#D1D4DC] font-label text-[11px] border-b border-[#2A2E39]">
-                    After Close
-                  </div>
-                  <img
-                    src={chartLightbox.trade.screenshot_after}
-                    alt="After close chart"
-                    className="w-full max-h-[75vh] object-contain"
-                  />
-                </div>
+                {[
+                  { label: 'Before Entry', src: chartLightbox.trade.screenshot_before },
+                  { label: 'After Close', src: chartLightbox.trade.screenshot_after },
+                  {
+                    label: 'MT5 Before Entry',
+                    src:
+                      chartLightbox.trade.mt5_screenshot_before !== chartLightbox.trade.screenshot_before
+                        ? chartLightbox.trade.mt5_screenshot_before
+                        : '',
+                  },
+                  {
+                    label: 'MT5 After Close',
+                    src:
+                      chartLightbox.trade.mt5_screenshot_after !== chartLightbox.trade.screenshot_after
+                        ? chartLightbox.trade.mt5_screenshot_after
+                        : '',
+                  },
+                ]
+                  .filter((item) => Boolean(item.src))
+                  .map((item) => (
+                    <div key={item.label} className="rounded-xl border border-[#2A2E39] bg-[#131722] overflow-hidden">
+                      <div className="px-3 py-1.5 bg-[#1E222D] text-[#D1D4DC] font-label text-[11px] border-b border-[#2A2E39]">
+                        {item.label}
+                      </div>
+                      <img src={item.src} alt={item.label} className="w-full max-h-[68vh] object-contain" />
+                    </div>
+                  ))}
               </div>
             ) : (
               <img
                 src={
-                  chartLightbox.tab === 'after'
+                  chartLightbox.tab === 'tv_after'
                     ? chartLightbox.trade.screenshot_after
+                    : chartLightbox.tab === 'mt5_before'
+                    ? chartLightbox.trade.mt5_screenshot_before
+                    : chartLightbox.tab === 'mt5_after'
+                    ? chartLightbox.trade.mt5_screenshot_after
                     : chartLightbox.trade.screenshot_before
                 }
                 alt="Trade chart fullscreen"

@@ -319,6 +319,13 @@ export function runMigrations(db) {
         );
       `,
     },
+    {
+      name: '002_mt5_screenshots',
+      sql: `
+        ALTER TABLE trades ADD COLUMN mt5_screenshot_before TEXT DEFAULT '';
+        ALTER TABLE trades ADD COLUMN mt5_screenshot_after TEXT DEFAULT '';
+      `,
+    },
   ];
 
   for (const m of migrations) {

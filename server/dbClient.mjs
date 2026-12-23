@@ -200,6 +200,8 @@ const SCHEMA_STATEMENTS = [
     notes TEXT DEFAULT '',
     screenshot_before TEXT DEFAULT '',
     screenshot_after TEXT DEFAULT '',
+    mt5_screenshot_before TEXT DEFAULT '',
+    mt5_screenshot_after TEXT DEFAULT '',
     is_demo INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
@@ -333,9 +335,9 @@ export function createDbAdapter(dbPathOverride) {
         initPromise = (async () => {
           const client = await pool.connect();
           try {
-            // Fast path: skip 17 DDL statements if schema is already initialized
+            // Fast path: skip DDL statements if schema + latest migration are initialized
             try {
-              const mig = await client.query('SELECT id FROM migrations WHERE id = 1 LIMIT 1');
+              const mig = await client.query("SELECT name FROM migrations WHERE name = '002_mt5_screenshots' LIMIT 1");
               if (mig.rows.length > 0) return;
             } catch {
               // migrations table does not exist yet — run full schema init
@@ -343,9 +345,15 @@ export function createDbAdapter(dbPathOverride) {
             for (const stmt of SCHEMA_STATEMENTS) {
               await client.query(toPostgresSchema(stmt));
             }
+            await client.query("ALTER TABLE trades ADD COLUMN IF NOT EXISTS mt5_screenshot_before TEXT DEFAULT ''");
+            await client.query("ALTER TABLE trades ADD COLUMN IF NOT EXISTS mt5_screenshot_after TEXT DEFAULT ''");
             await client.query(
               'INSERT INTO migrations (id, name, applied_at) VALUES ($1, $2, $3) ON CONFLICT (name) DO NOTHING',
               [1, '001_initial_schema', new Date().toISOString()]
+            );
+            await client.query(
+              'INSERT INTO migrations (id, name, applied_at) VALUES ($1, $2, $3) ON CONFLICT (name) DO NOTHING',
+              [2, '002_mt5_screenshots', new Date().toISOString()]
             );
           } finally {
             client.release();

@@ -48,6 +48,8 @@ export interface ApiTrade {
   notes: string;
   screenshot_before: string;
   screenshot_after: string;
+  mt5_screenshot_before?: string;
+  mt5_screenshot_after?: string;
   is_demo: number;
   tags?: Array<{ id: string; name: string; category: string }>;
 }
