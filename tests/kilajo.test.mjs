@@ -312,6 +312,19 @@ test('Full KILAJO workflow: MT5 EA sync, partial close aggregation, idempotency,
     assert.equal(mt5HistTrade.stop_loss, 1.084);
     assert.equal(mt5HistTrade.take_profit, 1.088);
     assert.equal(mt5HistTrade.r_multiple, 3);
+
+    // 12. Account login mismatch guard rejects cross-account sync with 403
+    const mismatchHb = makeEaHeaders(acc2.id, acc2Creds.apiToken, acc2Creds.signingSecret, {
+      accountNumber: '111111',
+      balance: 999999,
+      equity: 999999,
+    });
+    const mismatchRes = await fetch(`${app.baseUrl}/api/mt5/heartbeat`, {
+      method: 'POST',
+      headers: mismatchHb.headers,
+      body: mismatchHb.rawBody,
+    });
+    assert.equal(mismatchRes.status, 403);
   } finally {
     await app.close();
   }

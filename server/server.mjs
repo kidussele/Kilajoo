@@ -143,6 +143,18 @@ export async function handleApiRequest(req, res, db, rateLimit) {
         return sendJson(res, 404, { error: 'Trading account not found' });
       }
 
+      if (body.accountNumber != null && String(body.accountNumber).trim() !== '') {
+        const incomingAccNum = String(body.accountNumber).trim();
+        if (incomingAccNum !== String(account.account_number).trim()) {
+          const msg = `Account mismatch: MT5 is logged into #${incomingAccNum}, but credentials belong to #${account.account_number}.`;
+          await db.run(
+            'INSERT INTO mt5_sync_logs (account_id, event_type, status, message, deals_processed, created_at) VALUES (?, ?, ?, ?, 0, ?)',
+            [account.id, 'auth_guard', 'error', msg, new Date().toISOString()]
+          );
+          return sendJson(res, 403, { error: msg });
+        }
+      }
+
       if (method === 'POST' && pathname === '/api/mt5/heartbeat') {
         const now = new Date().toISOString();
         const bal = Number.isFinite(Number(body.balance)) ? Number(body.balance) : account.current_balance;

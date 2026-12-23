@@ -8,6 +8,7 @@
 #property strict
 
 input string InpApiBaseUrl     = "https://kilajo.vercel.app"; // HTTPS KILAJO URL
+input string InpAccountNumber  = "";                         // Expected MT5 Account # (Safety Guard)
 input string InpAccountId      = "";                         // KILAJO Account ID
 input string InpApiToken       = "";                         // Per-Account API Token
 input string InpSigningSecret  = "";                         // Per-Account HMAC Signing Secret
@@ -16,6 +17,30 @@ input int    InpHistoryDays    = 30;                         // Historical Recon
 
 ulong  g_lastSyncedDealTicket = 0;
 datetime g_lastReconcileTime  = 0;
+bool   g_mismatchLogged       = false;
+
+bool IsMatchingAccount()
+{
+   string currentLogin = IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN));
+   if(StringLen(InpAccountNumber) > 0 && currentLogin != InpAccountNumber)
+   {
+      if(!g_mismatchLogged)
+      {
+         string msg = "KILAJO Sync EA paused: MT5 is logged into #" + currentLogin +
+                      " but this EA preset is for #" + InpAccountNumber + ". Load the #" + currentLogin + " .set file.";
+         Print(msg);
+         Comment(msg);
+         g_mismatchLogged = true;
+      }
+      return false;
+   }
+   if(g_mismatchLogged)
+   {
+      Comment("");
+      g_mismatchLogged = false;
+   }
+   return true;
+}
 
 //+------------------------------------------------------------------+
 //| Expert initialization function                                   |
@@ -34,9 +59,12 @@ int OnInit()
    Print("KILAJO Sync EA initialized for Account #", AccountInfoInteger(ACCOUNT_LOGIN),
          " on ", AccountInfoString(ACCOUNT_SERVER));
 
-   // Initial historical reconciliation on startup
-   ReconcileHistory();
-   SendHeartbeat();
+   if(IsMatchingAccount())
+   {
+      // Initial historical reconciliation on startup
+      ReconcileHistory();
+      SendHeartbeat();
+   }
    return(INIT_SUCCEEDED);
 }
 
@@ -46,6 +74,7 @@ int OnInit()
 void OnDeinit(const int reason)
 {
    EventKillTimer();
+   Comment("");
    Print("KILAJO Sync EA stopped. Reason=", reason);
 }
 
@@ -54,6 +83,7 @@ void OnDeinit(const int reason)
 //+------------------------------------------------------------------+
 void OnTimer()
 {
+   if(!IsMatchingAccount()) return;
    SendHeartbeat();
    ReconcileHistory();
 }
@@ -65,6 +95,7 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
                         const MqlTradeRequest &request,
                         const MqlTradeResult &result)
 {
+   if(!IsMatchingAccount()) return;
    if(trans.type == TRADE_TRANSACTION_DEAL_ADD)
    {
       ulong dealTicket = trans.deal;
@@ -156,7 +187,8 @@ void SendHeartbeat()
 string BuildAccountTelemetryPrefix()
 {
    return StringFormat(
-      "{\"balance\":%.2f,\"equity\":%.2f,\"currency\":\"%s\",\"leverage\":%d,\"broker\":\"%s\",\"server\":\"%s\"",
+      "{\"accountNumber\":\"%I64d\",\"balance\":%.2f,\"equity\":%.2f,\"currency\":\"%s\",\"leverage\":%d,\"broker\":\"%s\",\"server\":\"%s\"",
+      AccountInfoInteger(ACCOUNT_LOGIN),
       AccountInfoDouble(ACCOUNT_BALANCE),
       AccountInfoDouble(ACCOUNT_EQUITY),
       AccountInfoString(ACCOUNT_CURRENCY),

@@ -18,6 +18,7 @@ function downloadMt5SetFile(
   const apiUrl = getApiBaseUrl();
   const lines = [
     `InpApiBaseUrl=${apiUrl}`,
+    `InpAccountNumber=${accountTag || ''}`,
     `InpAccountId=${creds.accountId}`,
     `InpApiToken=${creds.apiToken}`,
     `InpSigningSecret=${creds.signingSecret}`,
