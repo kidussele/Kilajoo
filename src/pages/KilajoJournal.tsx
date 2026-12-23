@@ -8,21 +8,33 @@ function formatOptionalPrice(val: number | null | undefined): string {
 }
 
 function formatTradeRR(t: ApiTrade): string {
-  if (t.stop_loss == null || t.stop_loss <= 0) return '';
-  const risk = t.direction === 'SHORT' ? t.stop_loss - t.entry_price : t.entry_price - t.stop_loss;
-  if (risk <= 0) return '';
+  if (t.stop_loss != null && t.stop_loss > 0) {
+    const risk = t.direction === 'SHORT' ? t.stop_loss - t.entry_price : t.entry_price - t.stop_loss;
+    if (risk > 0) {
+      const target =
+        t.exit_price != null && t.exit_price > 0
+          ? t.exit_price
+          : t.take_profit != null && t.take_profit > 0
+          ? t.take_profit
+          : null;
 
-  const target =
-    t.exit_price != null && t.exit_price > 0
-      ? t.exit_price
-      : t.take_profit != null && t.take_profit > 0
-      ? t.take_profit
-      : null;
+      if (target != null) {
+        const reward = t.direction === 'SHORT' ? t.entry_price - target : target - t.entry_price;
+        const rVal = reward / risk;
+        return `${rVal >= 0 ? '+' : ''}${rVal.toFixed(2)}R`;
+      }
+    }
+  }
 
-  if (target == null) return '';
-  const reward = t.direction === 'SHORT' ? t.entry_price - target : target - t.entry_price;
-  const rVal = reward / risk;
-  return `${rVal >= 0 ? '+' : ''}${rVal.toFixed(2)}R`;
+  // Fallback to manually saved r_multiple when SL is missing or trailed past entry
+  if (t.r_multiple != null && t.r_multiple !== 0 && t.stop_loss != null && t.stop_loss > 0) {
+    const isTrailed = t.direction === 'SHORT' ? t.stop_loss <= t.entry_price : t.stop_loss >= t.entry_price;
+    if (!isTrailed) {
+      return `${t.r_multiple >= 0 ? '+' : ''}${t.r_multiple.toFixed(2)}R`;
+    }
+  }
+
+  return '';
 }
 
 export const KilajoJournal: React.FC = () => {

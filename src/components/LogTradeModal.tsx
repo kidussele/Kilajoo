@@ -102,6 +102,8 @@ export const LogTradeModal: React.FC<LogTradeModalProps> = ({
       } else {
         setRMultiple('');
       }
+    } else if (!stopLoss || parseFloat(stopLoss) <= 0) {
+      setRMultiple('');
     }
   }, [entryPrice, exitPrice, stopLoss, takeProfit, direction]);
 
