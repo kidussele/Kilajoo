@@ -12,6 +12,7 @@ export const KilajoAnalytics: React.FC = () => {
   const [toDate, setToDate] = useState('');
   const [filteredAnalytics, setFilteredAnalytics] = useState<AnalyticsResponse | null>(null);
   const [chartMode, setChartMode] = useState<'equity' | 'drawdown'>('equity');
+  const [stepView, setStepView] = useState<'cards' | 'table'>('cards');
   const [cursorHover, setCursorHover] = useState<{
     x: number;
     y: number;
@@ -650,50 +651,172 @@ export const KilajoAnalytics: React.FC = () => {
       </div>
 
       {/* Step-by-Step Trade-by-Trade Analysis */}
-      <div className="overflow-x-auto rounded-2xl border border-light-outline-variant bg-light-surface-container-lowest">
-        <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex items-center justify-between">
+      <section className="rounded-2xl border border-light-outline-variant bg-light-surface-container-lowest overflow-hidden">
+        <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
           <div>
             <h2 className="font-title text-title-md text-light-on-surface">Step-by-Step Trade Progression ({steps.length})</h2>
             <p className="font-body text-[12px] text-light-on-surface-variant">Every single trade in chronological order with running equity, win rate, and drawdown</p>
           </div>
+          <div className="flex items-center gap-1 bg-light-surface-container-low p-1 rounded-full border border-light-outline-variant">
+            <button
+              type="button"
+              onClick={() => setStepView('cards')}
+              className={`px-3 py-1 rounded-full font-label text-[11px] transition-colors ${
+                stepView === 'cards' ? 'bg-light-primary text-white' : 'text-light-on-surface-variant'
+              }`}
+            >
+              Cards
+            </button>
+            <button
+              type="button"
+              onClick={() => setStepView('table')}
+              className={`px-3 py-1 rounded-full font-label text-[11px] transition-colors ${
+                stepView === 'table' ? 'bg-light-primary text-white' : 'text-light-on-surface-variant'
+              }`}
+            >
+              Table
+            </button>
+          </div>
         </div>
-        <table className="w-full text-left border-collapse">
-          <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
-            <tr>
-              <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase">Step</th>
-              <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase">Closed</th>
-              <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase">Pair</th>
-              <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase">Side</th>
-              <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase text-right">Net P&amp;L</th>
-              <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase text-right">Running WR</th>
-              <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase text-right">Drawdown</th>
-              <th className="px-gutter-lg py-2 font-label text-label-sm text-light-on-surface-variant uppercase text-right">Equity</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-light-outline-variant">
-            {steps.map((st) => (
-              <tr key={st.id} className="hover:bg-light-surface-container-low">
-                <td className="px-gutter-md py-2.5 font-mono text-mono-sm text-light-on-surface-variant">#{st.step}</td>
-                <td className="px-gutter-md py-2.5 font-mono text-[12px] text-light-on-surface-variant">{st.date}</td>
-                <td className="px-gutter-md py-2.5 font-mono text-mono-sm font-semibold text-light-on-surface">{st.symbol}</td>
-                <td className="px-gutter-md py-2.5">
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-label ${st.direction === 'LONG' ? 'bg-success-container text-on-success-container' : 'bg-light-error-container text-light-on-error-container'}`}>
-                    {st.direction}
-                  </span>
-                </td>
-                <td className={`px-gutter-md py-2.5 font-mono text-mono-sm font-semibold text-right ${st.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
-                  {st.netPnl >= 0 ? '+' : '-'}${Math.abs(st.netPnl).toFixed(2)}
-                </td>
-                <td className="px-gutter-md py-2.5 font-mono text-mono-sm text-right">{st.runningWinRate}%</td>
-                <td className="px-gutter-md py-2.5 font-mono text-mono-sm text-light-error text-right">-{st.drawdownPct}%</td>
-                <td className="px-gutter-lg py-2.5 font-mono text-mono-sm font-semibold text-right">
-                  ${st.cumulativeEquity.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+
+        {steps.length === 0 ? (
+          <div className="p-gutter-xl text-center font-body text-body-sm text-light-on-surface-variant">
+            No closed trades in this range.
+          </div>
+        ) : stepView === 'cards' ? (
+          <div className="p-gutter-lg grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-gutter-md">
+            {steps.map((st) => {
+              const isWin = st.netPnl > 0;
+              const isLoss = st.netPnl < 0;
+              const accentBorder = isWin
+                ? 'border-l-4 border-l-success'
+                : isLoss
+                ? 'border-l-4 border-l-light-error'
+                : 'border-l-4 border-l-light-outline-variant';
+
+              return (
+                <article
+                  key={st.id}
+                  className={`p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant ${accentBorder} shadow-sm hover:shadow-md hover:border-light-primary/40 transition-all flex flex-col gap-3`}
+                >
+                  {/* Card Header: Step, Symbol, Direction & Net P&L */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded-md bg-light-surface-container-low font-mono text-[11px] font-semibold text-light-on-surface-variant">
+                          #{st.step}
+                        </span>
+                        <span className="font-mono text-title-md font-bold text-light-on-surface">
+                          {st.symbol}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-label font-semibold ${
+                            st.direction === 'LONG'
+                              ? 'bg-success-container text-on-success-container'
+                              : 'bg-light-error-container text-light-on-error-container'
+                          }`}
+                        >
+                          {st.direction}
+                        </span>
+                      </div>
+                      <span className="font-mono text-[11px] text-light-on-surface-variant">
+                        Closed {st.date}
+                      </span>
+                    </div>
+
+                    <div className="text-right">
+                      <p
+                        className={`font-mono text-title-md font-bold tabular-nums ${
+                          isWin ? 'text-success' : isLoss ? 'text-light-error' : 'text-light-on-surface-variant'
+                        }`}
+                      >
+                        {st.netPnl >= 0 ? '+' : '-'}${Math.abs(st.netPnl).toFixed(2)}
+                      </p>
+                      {st.rMultiple !== 0 && (
+                        <span
+                          className={`inline-block font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded ${
+                            st.rMultiple > 0
+                              ? 'bg-success-container/60 text-on-success-container'
+                              : 'bg-light-error-container/60 text-light-on-error-container'
+                          }`}
+                        >
+                          {st.rMultiple > 0 ? '+' : ''}
+                          {st.rMultiple.toFixed(2)}R
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Card Metrics Strip */}
+                  <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-light-surface-container-low">
+                    <div>
+                      <span className="block font-label text-[10px] text-light-on-surface-variant uppercase">Equity</span>
+                      <span className="font-mono text-[12px] font-semibold text-light-on-surface tabular-nums">
+                        ${st.cumulativeEquity.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block font-label text-[10px] text-light-on-surface-variant uppercase">Running WR</span>
+                      <span className="font-mono text-[12px] font-semibold text-light-primary tabular-nums">
+                        {st.runningWinRate}%
+                      </span>
+                    </div>
+                    <div className="text-right">
+                      <span className="block font-label text-[10px] text-light-on-surface-variant uppercase">Drawdown</span>
+                      <span
+                        className={`font-mono text-[12px] font-semibold tabular-nums ${
+                          st.drawdownPct > 0 ? 'text-light-error' : 'text-success'
+                        }`}
+                      >
+                        {st.drawdownPct > 0 ? `-${st.drawdownPct}%` : '0%'}
+                      </span>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
+                <tr>
+                  <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase">Step</th>
+                  <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase">Closed</th>
+                  <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase">Pair</th>
+                  <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase">Side</th>
+                  <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase text-right">Net P&amp;L</th>
+                  <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase text-right">Running WR</th>
+                  <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase text-right">Drawdown</th>
+                  <th className="px-gutter-lg py-2 font-label text-label-sm text-light-on-surface-variant uppercase text-right">Equity</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-light-outline-variant">
+                {steps.map((st) => (
+                  <tr key={st.id} className="hover:bg-light-surface-container-low">
+                    <td className="px-gutter-md py-2.5 font-mono text-mono-sm text-light-on-surface-variant">#{st.step}</td>
+                    <td className="px-gutter-md py-2.5 font-mono text-[12px] text-light-on-surface-variant">{st.date}</td>
+                    <td className="px-gutter-md py-2.5 font-mono text-mono-sm font-semibold text-light-on-surface">{st.symbol}</td>
+                    <td className="px-gutter-md py-2.5">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-label ${st.direction === 'LONG' ? 'bg-success-container text-on-success-container' : 'bg-light-error-container text-light-on-error-container'}`}>
+                        {st.direction}
+                      </span>
+                    </td>
+                    <td className={`px-gutter-md py-2.5 font-mono text-mono-sm font-semibold text-right ${st.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
+                      {st.netPnl >= 0 ? '+' : '-'}${Math.abs(st.netPnl).toFixed(2)}
+                    </td>
+                    <td className="px-gutter-md py-2.5 font-mono text-mono-sm text-right">{st.runningWinRate}%</td>
+                    <td className="px-gutter-md py-2.5 font-mono text-mono-sm text-light-error text-right">-{st.drawdownPct}%</td>
+                    <td className="px-gutter-lg py-2.5 font-mono text-mono-sm font-semibold text-right">
+                      ${st.cumulativeEquity.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </WorkspaceShell>
   );
 };
