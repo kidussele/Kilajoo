@@ -76,7 +76,7 @@ export async function handleApiRequest(req, res, db, rateLimit) {
       return sendJson(res, 200, {
         status: 'ok',
         service: 'kilajo-api',
-        database: db.isTurso ? 'turso' : 'sqlite',
+        database: db.isPostgres ? 'postgres' : db.isTurso ? 'turso' : 'sqlite',
         timestamp: new Date().toISOString(),
       });
     }

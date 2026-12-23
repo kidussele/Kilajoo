@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createKilajoApp } from '../server/server.mjs';
 import { signPayload } from '../server/security.mjs';
+import { toPostgresSchema, toPostgresSql } from '../server/dbClient.mjs';
 
 async function startTestServer() {
   const { server, db } = createKilajoApp(':memory:');
@@ -325,6 +326,13 @@ test('Full KILAJO workflow: MT5 EA sync, partial close aggregation, idempotency,
       body: mismatchHb.rawBody,
     });
     assert.equal(mismatchRes.status, 403);
+
+    // 13. PostgreSQL SQL/Schema translator checks
+    assert.match(toPostgresSchema('id INTEGER PRIMARY KEY AUTOINCREMENT, bal REAL'), /BIGSERIAL PRIMARY KEY.*DOUBLE PRECISION/);
+    assert.equal(
+      toPostgresSql('INSERT OR IGNORE INTO strategy_tags (id, name) VALUES (?, ?)'),
+      'INSERT INTO strategy_tags (id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING'
+    );
   } finally {
     await app.close();
   }

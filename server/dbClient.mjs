@@ -1,5 +1,47 @@
 import { createClient } from '@libsql/client';
+import pg from 'pg';
 import { openDatabase, SYSTEM_ICT_TAGS } from './db.mjs';
+
+export function toPostgresSchema(sql) {
+  return sql
+    .replace(/INTEGER PRIMARY KEY AUTOINCREMENT/gi, 'BIGSERIAL PRIMARY KEY')
+    .replace(/\bREAL\b/g, 'DOUBLE PRECISION');
+}
+
+export function toPostgresSql(sql) {
+  let out = sql;
+  const hasInsertIgnore = /^\s*INSERT\s+OR\s+IGNORE\s+INTO\b/i.test(out);
+  if (hasInsertIgnore) {
+    out = out.replace(/^\s*INSERT\s+OR\s+IGNORE\s+INTO\b/i, 'INSERT INTO');
+  }
+
+  // Replace ? placeholders outside single-quoted literals with $1, $2, ...
+  let idx = 0;
+  let inSingleQuote = false;
+  let converted = '';
+  for (let i = 0; i < out.length; i += 1) {
+    const ch = out[i];
+    if (ch === "'") {
+      if (inSingleQuote && out[i + 1] === "'") {
+        converted += "''";
+        i += 1;
+        continue;
+      }
+      inSingleQuote = !inSingleQuote;
+      converted += ch;
+    } else if (ch === '?' && !inSingleQuote) {
+      idx += 1;
+      converted += `$${idx}`;
+    } else {
+      converted += ch;
+    }
+  }
+
+  if (hasInsertIgnore && !/\bON\s+CONFLICT\b/i.test(converted)) {
+    converted = `${converted.trimEnd()} ON CONFLICT DO NOTHING`;
+  }
+  return converted;
+}
 
 const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS migrations (
@@ -264,6 +306,61 @@ const SCHEMA_STATEMENTS = [
 ];
 
 export function createDbAdapter(dbPathOverride) {
+  const pgUrl = process.env.POSTGRES_URL || process.env.DATABASE_URL || '';
+  const usePostgres =
+    /^postgres(ql)?:\/\//i.test(pgUrl) && dbPathOverride !== ':memory:';
+
+  if (usePostgres) {
+    const pool = new pg.Pool({
+      connectionString: pgUrl,
+      ssl: pgUrl.includes('localhost') || pgUrl.includes('127.0.0.1') ? false : { rejectUnauthorized: false },
+    });
+
+    let initPromise = null;
+    const ensureReady = async () => {
+      if (!initPromise) {
+        initPromise = (async () => {
+          const client = await pool.connect();
+          try {
+            for (const stmt of SCHEMA_STATEMENTS) {
+              await client.query(toPostgresSchema(stmt));
+            }
+            await client.query(
+              'INSERT INTO migrations (name, applied_at) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING',
+              ['001_initial_schema', new Date().toISOString()]
+            );
+          } finally {
+            client.release();
+          }
+        })();
+      }
+      return initPromise;
+    };
+
+    return {
+      isPostgres: true,
+      isTurso: false,
+      async get(sql, args = []) {
+        await ensureReady();
+        const res = await pool.query(toPostgresSql(sql), args);
+        return res.rows[0] ?? undefined;
+      },
+      async all(sql, args = []) {
+        await ensureReady();
+        const res = await pool.query(toPostgresSql(sql), args);
+        return res.rows;
+      },
+      async run(sql, args = []) {
+        await ensureReady();
+        const res = await pool.query(toPostgresSql(sql), args);
+        return { changes: res.rowCount ?? 0 };
+      },
+      async close() {
+        await pool.end();
+      },
+    };
+  }
+
   const useTurso =
     Boolean(process.env.TURSO_DATABASE_URL) && dbPathOverride !== ':memory:';
 
