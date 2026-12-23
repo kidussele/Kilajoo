@@ -3,6 +3,28 @@ import { LogTradeModal } from '../components/LogTradeModal';
 import { WorkspaceShell } from '../components/WorkspaceShell';
 import { ApiTrade, useTrading } from '../context/TradingContext';
 
+function formatOptionalPrice(val: number | null | undefined): string {
+  return val != null && val > 0 ? String(val) : '';
+}
+
+function formatTradeRR(t: ApiTrade): string {
+  if (t.stop_loss == null || t.stop_loss <= 0) return '';
+  const risk = Math.abs(t.entry_price - t.stop_loss);
+  if (risk <= 0) return '';
+
+  const target =
+    t.exit_price != null && t.exit_price > 0
+      ? t.exit_price
+      : t.take_profit != null && t.take_profit > 0
+      ? t.take_profit
+      : null;
+
+  if (target == null) return '';
+  const reward = t.direction === 'SHORT' ? t.entry_price - target : target - t.entry_price;
+  const rVal = reward / risk;
+  return `${rVal >= 0 ? '+' : ''}${rVal.toFixed(2)}R`;
+}
+
 export const KilajoJournal: React.FC = () => {
   const { trades, analytics, apiFetch, refreshAll } = useTrading();
   const [pairFilter, setPairFilter] = useState('ALL');
@@ -172,7 +194,9 @@ export const KilajoJournal: React.FC = () => {
                   <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase">Pair</th>
                   <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase">Side</th>
                   <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase">Setup &amp; Source</th>
-                  <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">R-Mult</th>
+                  <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">SL</th>
+                  <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">TP</th>
+                  <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">R:R</th>
                   <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">Net P&amp;L</th>
                   <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">Actions</th>
                 </tr>
@@ -180,7 +204,7 @@ export const KilajoJournal: React.FC = () => {
               <tbody className="divide-y divide-light-outline-variant">
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-gutter-lg py-8 text-center font-body text-body-sm text-light-on-surface-variant">
+                    <td colSpan={9} className="px-gutter-lg py-8 text-center font-body text-body-sm text-light-on-surface-variant">
                       No trades recorded yet. Connect your MT5 Sync EA or click Log Manual Trade.
                     </td>
                   </tr>
@@ -188,6 +212,7 @@ export const KilajoJournal: React.FC = () => {
                   filtered.map((t) => {
                     const isSelected = selected?.id === t.id;
                     const win = t.net_pnl >= 0;
+                    const rrText = formatTradeRR(t);
                     return (
                       <tr
                         key={t.id}
@@ -216,8 +241,14 @@ export const KilajoJournal: React.FC = () => {
                         <td className="px-gutter-md py-3 font-body text-body-sm text-light-on-surface-variant">
                           {t.setup_name || 'Untagged'} • <span className="uppercase text-[10px] font-mono">{t.source}</span>
                         </td>
-                        <td className={`px-gutter-md py-3 font-mono text-mono-md font-semibold tabular-nums text-right ${win ? 'text-success' : 'text-light-error'}`}>
-                          {t.r_multiple >= 0 ? '+' : ''}{t.r_multiple.toFixed(2)}R
+                        <td className="px-gutter-md py-3 font-mono text-mono-sm text-light-on-surface-variant tabular-nums text-right">
+                          {formatOptionalPrice(t.stop_loss)}
+                        </td>
+                        <td className="px-gutter-md py-3 font-mono text-mono-sm text-light-on-surface-variant tabular-nums text-right">
+                          {formatOptionalPrice(t.take_profit)}
+                        </td>
+                        <td className={`px-gutter-md py-3 font-mono text-mono-md font-semibold tabular-nums text-right ${rrText.startsWith('-') ? 'text-light-error' : 'text-success'}`}>
+                          {rrText}
                         </td>
                         <td className={`px-gutter-md py-3 font-mono text-mono-md font-semibold tabular-nums text-right ${win ? 'text-success' : 'text-light-error'}`}>
                           {win ? '+' : '-'}${Math.abs(t.net_pnl).toFixed(2)}
@@ -278,13 +309,15 @@ export const KilajoJournal: React.FC = () => {
                     {selected.volume} lots • {selected.session} • {selected.timeframe}
                   </p>
                 </div>
-                <span
-                  className={`inline-flex items-center px-3 py-1 rounded-full font-label text-label-sm ${
-                    selected.net_pnl >= 0 ? 'bg-success text-white' : 'bg-light-error text-white'
-                  }`}
-                >
-                  {selected.r_multiple >= 0 ? '+' : ''}{selected.r_multiple.toFixed(2)}R
-                </span>
+                {formatTradeRR(selected) && (
+                  <span
+                    className={`inline-flex items-center px-3 py-1 rounded-full font-label text-label-sm ${
+                      selected.net_pnl >= 0 ? 'bg-success text-white' : 'bg-light-error text-white'
+                    }`}
+                  >
+                    {formatTradeRR(selected)}
+                  </span>
+                )}
               </header>
 
               <div className="p-gutter-lg flex flex-col gap-gutter-md">
@@ -296,6 +329,18 @@ export const KilajoJournal: React.FC = () => {
                   <div className="p-gutter-sm rounded-xl bg-light-surface-container-low border border-light-outline-variant">
                     <span className="font-label text-[10px] text-light-on-surface-variant uppercase">EXIT PRICE</span>
                     <p className="font-mono text-mono-md text-light-on-surface tabular-nums">{selected.exit_price ?? 'Open'}</p>
+                  </div>
+                  <div className="p-gutter-sm rounded-xl bg-light-surface-container-low border border-light-outline-variant">
+                    <span className="font-label text-[10px] text-light-on-surface-variant uppercase">STOP LOSS (SL)</span>
+                    <p className="font-mono text-mono-md text-light-on-surface tabular-nums min-h-[20px]">
+                      {formatOptionalPrice(selected.stop_loss)}
+                    </p>
+                  </div>
+                  <div className="p-gutter-sm rounded-xl bg-light-surface-container-low border border-light-outline-variant">
+                    <span className="font-label text-[10px] text-light-on-surface-variant uppercase">TAKE PROFIT (TP)</span>
+                    <p className="font-mono text-mono-md text-light-on-surface tabular-nums min-h-[20px]">
+                      {formatOptionalPrice(selected.take_profit)}
+                    </p>
                   </div>
                   <div className="p-gutter-sm rounded-xl bg-light-surface-container-low border border-light-outline-variant">
                     <span className="font-label text-[10px] text-light-on-surface-variant uppercase">PIPS</span>
