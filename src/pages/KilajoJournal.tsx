@@ -401,190 +401,336 @@ export const KilajoJournal: React.FC = () => {
         initialTrade={editingTrade}
       />
 
-      {viewingTrade && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-gutter-md bg-[#031427]/75 backdrop-blur-md"
-          onClick={() => setViewingTrade(null)}
-          role="dialog"
-          aria-modal="true"
-        >
+      {viewingTrade && (() => {
+        const isWin = viewingTrade.net_pnl >= 0;
+        const rrText = formatTradeRR(viewingTrade) || '—';
+        const rrNumeric = parseFloat(rrText.replace(/[^0-9.-]/g, '')) || 0;
+        const rrBarPct = Math.max(8, Math.min(92, 50 + rrNumeric * 12));
+        const accLabel = accounts.find((a) => a.id === viewingTrade.account_id)?.label || 'Trading Account';
+
+        return (
           <div
-            className="w-full max-w-2xl rounded-3xl bg-light-surface-container-lowest border border-light-outline-variant shadow-[0_24px_64px_rgba(3,20,39,0.45)] overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-50 flex items-center justify-center p-gutter-md bg-gradient-to-br from-[#031427]/85 via-[#0B2354]/80 to-[#241B4D]/80 backdrop-blur-md"
+            onClick={() => setViewingTrade(null)}
+            role="dialog"
+            aria-modal="true"
           >
-            <header className="px-gutter-lg py-5 bg-gradient-to-r from-[#002664] via-[#0B3B8C] to-[#1D6FF2] text-white flex items-start justify-between gap-gutter-md">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-display text-headline-md text-white font-bold tracking-tight">
-                    {viewingTrade.symbol}
-                  </h2>
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full font-label text-[11px] font-semibold ${
-                      viewingTrade.direction === 'LONG'
-                        ? 'bg-success-container text-on-success-container'
-                        : 'bg-light-error-container text-light-on-error-container'
-                    }`}
-                  >
-                    {viewingTrade.direction}
-                  </span>
-                  <span className="px-2.5 py-0.5 rounded-full bg-white/15 font-mono text-[11px] text-white uppercase">
-                    {viewingTrade.status}
-                  </span>
-                </div>
-                <p className="font-mono text-[12px] text-white/80 mt-1">
-                  {accounts.find((a) => a.id === viewingTrade.account_id)?.label || 'Trading Account'} • {viewingTrade.session} • {viewingTrade.timeframe} • {viewingTrade.source.toUpperCase()}
-                </p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = viewingTrade;
-                    setViewingTrade(null);
-                    setEditingTrade(target);
-                    setLogModalOpen(true);
-                  }}
-                  className="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white font-label text-[11px] inline-flex items-center gap-1 transition-colors"
-                >
-                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">edit</span>
-                  <span>Edit</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewingTrade(null)}
-                  className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white transition-colors"
-                >
-                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
-                </button>
-              </div>
-            </header>
-
-            <div className="p-gutter-lg flex flex-col gap-gutter-md max-h-[78vh] overflow-y-auto">
-              {/* Hero P&L + R:R Banner */}
-              <div
-                className={`p-gutter-md rounded-2xl border flex flex-wrap items-center justify-between gap-gutter-md ${
-                  viewingTrade.net_pnl >= 0
-                    ? 'bg-success-container/35 border-success/30'
-                    : 'bg-light-error-container/35 border-light-error/30'
-                }`}
-              >
+            <div
+              className="w-full max-w-3xl rounded-3xl bg-[#F2F6FD] dark:bg-[#0E172A] border border-white/25 dark:border-[#27375A] shadow-[0_28px_72px_rgba(3,20,39,0.55)] overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Top Gradient Header */}
+              <header className="px-gutter-lg py-4 bg-gradient-to-r from-[#0B235A] via-[#1B3F8B] to-[#5239B5] text-white flex flex-wrap items-center justify-between gap-gutter-md">
                 <div>
-                  <span className="font-label text-[11px] text-light-on-surface-variant uppercase">Net P&amp;L</span>
-                  <p className={`font-mono text-display-md-mobile font-bold tabular-nums ${viewingTrade.net_pnl >= 0 ? 'text-success' : 'text-light-error'}`}>
-                    {viewingTrade.net_pnl >= 0 ? '+' : '-'}${Math.abs(viewingTrade.net_pnl).toFixed(2)}
-                  </p>
-                  <span className="font-mono text-[11px] text-light-on-surface-variant">
-                    Gross: {viewingTrade.gross_pnl >= 0 ? '+' : '-'}${Math.abs(viewingTrade.gross_pnl).toFixed(2)} • Comm ${viewingTrade.commission.toFixed(2)} • Swap ${viewingTrade.swap.toFixed(2)}
-                  </span>
-                </div>
-                <div className="text-right">
-                  <span className="font-label text-[11px] text-light-on-surface-variant uppercase block">Risk : Reward</span>
-                  <span className="font-mono text-headline-md font-bold text-light-primary">
-                    {formatTradeRR(viewingTrade) || '—'}
-                  </span>
-                  <span className="block font-mono text-[11px] text-light-on-surface-variant">
-                    {viewingTrade.pips ? `${viewingTrade.pips >= 0 ? '+' : ''}${viewingTrade.pips} pips` : `${viewingTrade.volume} lots`}
-                  </span>
-                </div>
-              </div>
-
-              {/* Execution & Risk Details Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm">
-                <div className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
-                  <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Entry Price</span>
-                  <p className="font-mono text-mono-md font-semibold text-light-on-surface mt-0.5 tabular-nums">{viewingTrade.entry_price}</p>
-                </div>
-                <div className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
-                  <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Exit Price</span>
-                  <p className="font-mono text-mono-md font-semibold text-light-on-surface mt-0.5 tabular-nums">{viewingTrade.exit_price ?? 'Open'}</p>
-                </div>
-                <div className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
-                  <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Stop Loss</span>
-                  <p className="font-mono text-mono-md font-semibold text-light-error mt-0.5 tabular-nums">
-                    {formatOptionalPrice(viewingTrade.stop_loss) || '—'}
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
-                  <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Take Profit</span>
-                  <p className="font-mono text-mono-md font-semibold text-success mt-0.5 tabular-nums">
-                    {formatOptionalPrice(viewingTrade.take_profit) || '—'}
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
-                  <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Volume</span>
-                  <p className="font-mono text-mono-md font-semibold text-light-on-surface mt-0.5 tabular-nums">{viewingTrade.volume} lots</p>
-                </div>
-                <div className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
-                  <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Hold Time</span>
-                  <p className="font-mono text-mono-md font-semibold text-light-on-surface mt-0.5 tabular-nums">{viewingTrade.holding_minutes || 0} min</p>
-                </div>
-                <div className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
-                  <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Opened</span>
-                  <p className="font-mono text-[11px] font-semibold text-light-on-surface mt-0.5 tabular-nums">
-                    {viewingTrade.opened_at.slice(0, 16).replace('T', ' ')}
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
-                  <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Closed</span>
-                  <p className="font-mono text-[11px] font-semibold text-light-on-surface mt-0.5 tabular-nums">
-                    {viewingTrade.closed_at ? viewingTrade.closed_at.slice(0, 16).replace('T', ' ') : 'Still Open'}
-                  </p>
-                </div>
-              </div>
-
-              {/* Chart Screenshots (Inline Preview) */}
-              {(viewingTrade.screenshot_before || viewingTrade.screenshot_after) && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
-                  {viewingTrade.screenshot_before && (
-                    <a
-                      href={viewingTrade.screenshot_before}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="rounded-xl bg-light-surface-container-low border border-light-outline-variant overflow-hidden hover:border-light-primary transition-colors flex flex-col"
-                    >
-                      <span className="px-3 py-1.5 font-label text-[11px] text-light-primary border-b border-light-outline-variant bg-light-surface-container-lowest">
-                        Before Entry Chart ↗
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="inline-flex items-center -space-x-2" aria-hidden="true">
+                      <span className="w-6 h-6 rounded-full bg-[#1D6FF2] border-2 border-white flex items-center justify-center text-[10px] font-bold">
+                        {viewingTrade.symbol.slice(0, 2)}
                       </span>
-                      <img src={viewingTrade.screenshot_before} alt="Before trade chart" className="w-full h-36 object-cover" />
-                    </a>
-                  )}
-                  {viewingTrade.screenshot_after && (
-                    <a
-                      href={viewingTrade.screenshot_after}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="rounded-xl bg-light-surface-container-low border border-light-outline-variant overflow-hidden hover:border-light-primary transition-colors flex flex-col"
-                    >
-                      <span className="px-3 py-1.5 font-label text-[11px] text-light-primary border-b border-light-outline-variant bg-light-surface-container-lowest">
-                        After Close Chart ↗
+                      <span className="w-6 h-6 rounded-full bg-[#E11D48] border-2 border-white flex items-center justify-center text-[10px] font-bold">
+                        {viewingTrade.symbol.slice(3, 5) || 'FX'}
                       </span>
-                      <img src={viewingTrade.screenshot_after} alt="After trade chart" className="w-full h-36 object-cover" />
-                    </a>
-                  )}
-                </div>
-              )}
-
-              {/* Setup, Mindset & Notes */}
-              <div className="p-gutter-md rounded-2xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-label text-label-sm text-light-primary uppercase">Setup, Mindset &amp; Execution Notes</span>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-label text-[11px] text-light-on-surface">
-                      Setup: {viewingTrade.setup_name || 'Untagged'}
                     </span>
-                    <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-label text-[11px] text-light-on-surface">
-                      Mindset: {viewingTrade.mindset || 'Calm'}
+                    <h2 className="font-display text-headline-md text-white font-bold tracking-tight">
+                      {viewingTrade.symbol}
+                    </h2>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full font-label text-[11px] font-semibold inline-flex items-center gap-1 ${
+                        viewingTrade.direction === 'LONG'
+                          ? 'bg-[#0EA96B] text-white'
+                          : 'bg-[#E11D48] text-white'
+                      }`}
+                    >
+                      <span>{viewingTrade.direction}</span>
+                      <span>{viewingTrade.direction === 'LONG' ? '↗' : '↘'}</span>
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-white/15 border border-white/20 font-mono text-[11px] text-white uppercase">
+                      {viewingTrade.status}
                     </span>
                   </div>
+                  <p className="font-mono text-[11px] text-white/80 mt-1.5">
+                    {accLabel} • {viewingTrade.session} • {viewingTrade.timeframe} • {viewingTrade.source.toUpperCase()}
+                  </p>
                 </div>
-                <p className="font-body text-body-sm text-light-on-surface-variant">
-                  {viewingTrade.notes || 'No execution notes recorded for this trade.'}
-                </p>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = viewingTrade;
+                      setViewingTrade(null);
+                      setEditingTrade(target);
+                      setLogModalOpen(true);
+                    }}
+                    className="px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-white font-label text-[12px] inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">edit</span>
+                    <span>Edit Trade</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewingTrade(null)}
+                    aria-label="Close modal"
+                    className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+                  </button>
+                </div>
+              </header>
+
+              {/* Card Body */}
+              <div className="p-gutter-lg flex flex-col gap-gutter-md max-h-[78vh] overflow-y-auto">
+                {/* 2-Column Hero Row: Net P&L + Risk:Reward */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+                  {/* Left: Net P&L Gradient Card */}
+                  <div
+                    className={`p-5 rounded-2xl text-white shadow-md flex flex-col justify-between gap-3 relative overflow-hidden ${
+                      isWin
+                        ? 'bg-gradient-to-br from-[#10B981] via-[#0EA96B] to-[#047857]'
+                        : 'bg-gradient-to-br from-[#F97066] via-[#EF4444] to-[#DC2626]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2 relative z-10">
+                      <div>
+                        <span className="font-label text-[11px] uppercase tracking-wider text-white/85">NET P&amp;L</span>
+                        <p className="font-mono text-3xl font-extrabold tabular-nums mt-1 flex items-center gap-1.5">
+                          <span>{isWin ? '+' : '-'}${Math.abs(viewingTrade.net_pnl).toFixed(2)}</span>
+                          <span className="text-xl">{isWin ? '↑' : '↓'}</span>
+                        </p>
+                      </div>
+                      {/* Subtle Wave Sparkline SVG */}
+                      <svg viewBox="0 0 110 46" className="w-24 h-11 opacity-80 shrink-0" aria-hidden="true">
+                        <path
+                          d={isWin ? 'M4 38 C 22 36, 30 22, 48 24 C 66 26, 74 10, 104 6' : 'M4 10 C 22 14, 30 28, 48 24 C 66 20, 74 36, 104 38'}
+                          fill="none"
+                          stroke="#FFFFFF"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-white/90 pt-2 border-t border-white/20 relative z-10">
+                      <span>Gross: {viewingTrade.gross_pnl >= 0 ? '+' : '-'}${Math.abs(viewingTrade.gross_pnl).toFixed(2)}</span>
+                      <span>• Comm: ${viewingTrade.commission.toFixed(2)}</span>
+                      <span>• Swap: ${viewingTrade.swap.toFixed(2)}</span>
+                    </div>
+                  </div>
+
+                  {/* Right: Risk : Reward Card with Gauge & Donut */}
+                  <div className="p-5 rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex items-center justify-between gap-3">
+                    <div className="flex-1 min-w-0 flex flex-col justify-between gap-2.5">
+                      <span className="font-label text-[11px] uppercase tracking-wider text-light-on-surface-variant">RISK : REWARD</span>
+                      {/* Gradient Scale Bar */}
+                      <div className="relative h-2.5 rounded-full bg-light-surface-container overflow-visible">
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${rrBarPct}%`,
+                            background: 'linear-gradient(90deg, #6366F1 0%, #10B981 55%, #F97316 100%)',
+                          }}
+                        />
+                        <span
+                          className="absolute top-1/2 -translate-y-1/2 w-1 h-4 rounded-full bg-[#E11D48] border border-white shadow"
+                          style={{ left: `${rrBarPct}%` }}
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-2xl font-extrabold text-light-on-surface tabular-nums">
+                          {rrText}
+                        </span>
+                        {viewingTrade.pips !== 0 && (
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full font-mono text-[11px] font-semibold ${
+                              viewingTrade.pips >= 0
+                                ? 'bg-success-container text-on-success-container'
+                                : 'bg-light-error-container text-light-on-error-container'
+                            }`}
+                          >
+                            {viewingTrade.pips >= 0 ? '+' : ''}{viewingTrade.pips} pips
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Multi-Segment R:R Ring */}
+                    <svg viewBox="0 0 68 68" className="w-16 h-16 shrink-0" aria-hidden="true">
+                      <circle cx="34" cy="34" r="24" fill="none" stroke="#DCE7F7" strokeWidth="8" />
+                      <circle cx="34" cy="34" r="24" fill="none" stroke="#1D6FF2" strokeWidth="8" strokeDasharray="48 150" strokeDashoffset="0" />
+                      <circle cx="34" cy="34" r="24" fill="none" stroke="#0EA96B" strokeWidth="8" strokeDasharray="36 150" strokeDashoffset="-52" />
+                      <circle cx="34" cy="34" r="24" fill="none" stroke="#F97316" strokeWidth="8" strokeDasharray="32 150" strokeDashoffset="-92" />
+                      <text x="34" y="38" textAnchor="middle" fill="#1E293B" className="dark:fill-[#E6EEFC]" fontSize="11" fontWeight="700" fontFamily="Red Hat Mono, monospace">
+                        R:R
+                      </text>
+                    </svg>
+                  </div>
+                </div>
+
+                {/* 8-Tile Execution & Risk Grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm">
+                  <div className="p-3.5 rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex items-center justify-between gap-2">
+                    <div>
+                      <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Entry Price</span>
+                      <p className="font-mono text-title-md font-bold text-light-on-surface mt-0.5 tabular-nums">{viewingTrade.entry_price}</p>
+                    </div>
+                    <svg viewBox="0 0 28 28" className="w-7 h-7 shrink-0 opacity-85" aria-hidden="true">
+                      <line x1="6" y1="6" x2="6" y2="22" stroke="#0EA96B" strokeWidth="1.5" />
+                      <rect x="4" y="10" width="4" height="8" rx="1" fill="#0EA96B" />
+                      <line x1="14" y1="8" x2="14" y2="24" stroke="#E11D48" strokeWidth="1.5" />
+                      <rect x="12" y="12" width="4" height="7" rx="1" fill="#E11D48" />
+                      <line x1="22" y1="4" x2="22" y2="20" stroke="#0EA96B" strokeWidth="1.5" />
+                      <rect x="20" y="7" width="4" height="9" rx="1" fill="#0EA96B" />
+                    </svg>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex items-center justify-between gap-2">
+                    <div>
+                      <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Exit Price</span>
+                      <p className="font-mono text-title-md font-bold text-light-on-surface mt-0.5 tabular-nums">{viewingTrade.exit_price ?? 'Open'}</p>
+                    </div>
+                    <span className="w-7 h-7 rounded-lg bg-light-surface-container-low text-light-primary flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">flag</span>
+                    </span>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex items-center justify-between gap-2">
+                    <div>
+                      <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Stop Loss</span>
+                      <p className="font-mono text-title-md font-bold text-light-error mt-0.5 tabular-nums">
+                        {formatOptionalPrice(viewingTrade.stop_loss) || '—'}
+                      </p>
+                    </div>
+                    <span className="w-7 h-7 rounded-lg bg-light-error-container text-light-error flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">shield</span>
+                    </span>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex items-center justify-between gap-2">
+                    <div>
+                      <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Take Profit</span>
+                      <p className="font-mono text-title-md font-bold text-success mt-0.5 tabular-nums">
+                        {formatOptionalPrice(viewingTrade.take_profit) || '—'}
+                      </p>
+                    </div>
+                    <span className="w-7 h-7 rounded-lg bg-success-container text-success flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">track_changes</span>
+                    </span>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex items-center justify-between gap-2">
+                    <div>
+                      <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Volume</span>
+                      <p className="font-mono text-title-md font-bold text-light-on-surface mt-0.5 tabular-nums">{viewingTrade.volume} lots</p>
+                    </div>
+                    <svg viewBox="0 0 28 24" className="w-7 h-6 shrink-0" aria-hidden="true">
+                      <rect x="2" y="14" width="4" height="8" rx="1" fill="#6366F1" />
+                      <rect x="8" y="9" width="4" height="13" rx="1" fill="#1D6FF2" />
+                      <rect x="14" y="11" width="4" height="11" rx="1" fill="#E11D48" />
+                      <rect x="20" y="4" width="4" height="18" rx="1" fill="#0EA96B" />
+                    </svg>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex items-center justify-between gap-2">
+                    <div>
+                      <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Hold Time</span>
+                      <p className="font-mono text-title-md font-bold text-light-on-surface mt-0.5 tabular-nums">{viewingTrade.holding_minutes || 0} min</p>
+                    </div>
+                    <span className="w-7 h-7 rounded-full bg-[#E6F0FF] text-[#1D6FF2] flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">schedule</span>
+                    </span>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col justify-between gap-1.5">
+                    <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Opened</span>
+                    <p className="font-mono text-[12px] font-bold text-light-on-surface tabular-nums">
+                      {viewingTrade.opened_at.slice(0, 16).replace('T', ' ')}
+                    </p>
+                    <div className="h-1 rounded-full bg-light-surface-container overflow-hidden">
+                      <div className="h-full w-1/2 bg-[#1D6FF2] rounded-full" />
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col justify-between gap-1.5">
+                    <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Closed</span>
+                    <p className="font-mono text-[12px] font-bold text-light-on-surface tabular-nums">
+                      {viewingTrade.closed_at ? viewingTrade.closed_at.slice(0, 16).replace('T', ' ') : 'Still Open'}
+                    </p>
+                    <div className="h-1 rounded-full bg-light-surface-container overflow-hidden">
+                      <div className={`h-full rounded-full ${viewingTrade.closed_at ? 'w-full bg-success' : 'w-1/3 bg-warning'}`} />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Inline Chart Screenshots Preview */}
+                {(viewingTrade.screenshot_before || viewingTrade.screenshot_after) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+                    {viewingTrade.screenshot_before && (
+                      <a
+                        href={viewingTrade.screenshot_before}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden hover:border-light-primary transition-colors flex flex-col shadow-sm"
+                      >
+                        <span className="px-3 py-1.5 font-label text-[11px] text-light-primary border-b border-light-outline-variant">
+                          Before Entry Chart ↗
+                        </span>
+                        <img src={viewingTrade.screenshot_before} alt="Before trade chart" className="w-full h-36 object-cover" />
+                      </a>
+                    )}
+                    {viewingTrade.screenshot_after && (
+                      <a
+                        href={viewingTrade.screenshot_after}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden hover:border-light-primary transition-colors flex flex-col shadow-sm"
+                      >
+                        <span className="px-3 py-1.5 font-label text-[11px] text-light-primary border-b border-light-outline-variant">
+                          After Close Chart ↗
+                        </span>
+                        <img src={viewingTrade.screenshot_after} alt="After trade chart" className="w-full h-36 object-cover" />
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                {/* Setup, Mindset & Execution Notes */}
+                <div className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-label text-[11px] font-bold text-light-primary uppercase tracking-wider">
+                      Setup, Mindset &amp; Execution Notes
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container-low border border-light-outline-variant font-label text-[11px] text-light-on-surface">
+                        Setup: {viewingTrade.setup_name || 'Untagged'}
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container-low border border-light-outline-variant font-label text-[11px] text-light-on-surface">
+                        Mindset: {viewingTrade.mindset || 'Calm'}
+                      </span>
+                    </div>
+                  </div>
+                  <p className="font-body text-body-sm text-light-on-surface-variant">
+                    {viewingTrade.notes || 'No execution notes recorded for this trade.'}
+                  </p>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = viewingTrade;
+                        setViewingTrade(null);
+                        setEditingTrade(target);
+                        setLogModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container font-label text-[12px] text-light-on-surface transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">add</span>
+                      <span>Add Execution Notes, Strategy Tags or Screenshot</span>
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </WorkspaceShell>
   );
 };
