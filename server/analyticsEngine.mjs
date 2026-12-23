@@ -12,6 +12,9 @@ export function computeAnalytics(trades, startingBalance = 100000) {
   const netPnl = Number(sorted.reduce((s, t) => s + Number(t.net_pnl || 0), 0).toFixed(2));
   const grossProfit = Number(wins.reduce((s, t) => s + Number(t.net_pnl || 0), 0).toFixed(2));
   const grossLoss = Number(Math.abs(losses.reduce((s, t) => s + Number(t.net_pnl || 0), 0)).toFixed(2));
+  const totalCommission = Number(sorted.reduce((s, t) => s + Number(t.commission || 0), 0).toFixed(2));
+  const totalSwap = Number(sorted.reduce((s, t) => s + Number(t.swap || 0), 0).toFixed(2));
+  const totalVolume = Number(sorted.reduce((s, t) => s + Number(t.volume || 0), 0).toFixed(2));
 
   const winRate = totalTrades > 0 ? Number(((wins.length / totalTrades) * 100).toFixed(1)) : 0;
   const profitFactor =
@@ -32,7 +35,22 @@ export function computeAnalytics(trades, startingBalance = 100000) {
       ? Math.round(sorted.reduce((s, t) => s + Number(t.holding_minutes || 0), 0) / totalTrades)
       : 0;
 
-  // Equity curve & Max Drawdown
+  // System Quality Number (SQN) & Best/Worst
+  let bestTrade = 0;
+  let worstTrade = 0;
+  if (totalTrades > 0) {
+    bestTrade = Math.max(...sorted.map((t) => Number(t.net_pnl || 0)));
+    worstTrade = Math.min(...sorted.map((t) => Number(t.net_pnl || 0)));
+  }
+  const meanPnl = totalTrades > 0 ? netPnl / totalTrades : 0;
+  const variance =
+    totalTrades > 1
+      ? sorted.reduce((s, t) => s + Math.pow(Number(t.net_pnl || 0) - meanPnl, 2), 0) / (totalTrades - 1)
+      : 0;
+  const stdDev = Math.sqrt(variance);
+  const sqn = stdDev > 0 && totalTrades > 0 ? Number(((Math.sqrt(totalTrades) * meanPnl) / stdDev).toFixed(2)) : 0;
+
+  // Equity curve, Drawdown, Streaks & Step-by-step progression
   let equity = startingBalance;
   let peak = startingBalance;
   let maxDrawdownAmt = 0;
@@ -49,8 +67,13 @@ export function computeAnalytics(trades, startingBalance = 100000) {
 
   let currentLossStreak = 0;
   let maxConsecutiveLosses = 0;
+  let currentWinStreak = 0;
+  let maxConsecutiveWins = 0;
+  let runningWins = 0;
+  const stepProgression = [];
 
-  for (const t of sorted) {
+  for (let i = 0; i < sorted.length; i++) {
+    const t = sorted[i];
     const pnl = Number(t.net_pnl || 0);
     equity += pnl;
     if (equity > peak) peak = equity;
@@ -61,9 +84,13 @@ export function computeAnalytics(trades, startingBalance = 100000) {
 
     if (pnl < 0) {
       currentLossStreak += 1;
+      currentWinStreak = 0;
       if (currentLossStreak > maxConsecutiveLosses) maxConsecutiveLosses = currentLossStreak;
     } else if (pnl > 0) {
+      runningWins += 1;
+      currentWinStreak += 1;
       currentLossStreak = 0;
+      if (currentWinStreak > maxConsecutiveWins) maxConsecutiveWins = currentWinStreak;
     }
 
     equityCurve.push({
@@ -71,6 +98,19 @@ export function computeAnalytics(trades, startingBalance = 100000) {
       date: t.closed_at || t.opened_at,
       equity: Number(equity.toFixed(2)),
       drawdownPct: Number(ddPct.toFixed(2)),
+    });
+
+    stepProgression.push({
+      step: i + 1,
+      id: t.id,
+      date: (t.closed_at || t.opened_at || '').slice(0, 16).replace('T', ' '),
+      symbol: t.symbol,
+      direction: t.direction,
+      netPnl: Number(pnl.toFixed(2)),
+      rMultiple: Number(Number(t.r_multiple || 0).toFixed(2)),
+      cumulativeEquity: Number(equity.toFixed(2)),
+      drawdownPct: Number(ddPct.toFixed(2)),
+      runningWinRate: Number(((runningWins / (i + 1)) * 100).toFixed(1)),
     });
   }
 
@@ -95,6 +135,35 @@ export function computeAnalytics(trades, startingBalance = 100000) {
   };
 
   const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const dayOrder = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const byDayRaw = groupBy((t) => dayNames[new Date(t.opened_at).getUTCDay()] || 'Mon');
+  const byDayOfWeek = byDayRaw.sort((a, b) => dayOrder.indexOf(a.key) - dayOrder.indexOf(b.key));
+
+  const byHour = groupBy((t) => {
+    const h = new Date(t.opened_at).getUTCHours();
+    return Number.isNaN(h) ? '00:00' : `${String(h).padStart(2, '0')}:00`;
+  }).sort((a, b) => a.key.localeCompare(b.key));
+
+  const byMonth = groupBy((t) => (t.closed_at || t.opened_at || '').slice(0, 7)).sort((a, b) =>
+    a.key.localeCompare(b.key)
+  );
+
+  // R-Multiple distribution buckets
+  const rBuckets = [
+    { key: '< -1R', count: 0 },
+    { key: '-1R to 0R', count: 0 },
+    { key: '0R to 1R', count: 0 },
+    { key: '1R to 3R', count: 0 },
+    { key: '3R+', count: 0 },
+  ];
+  for (const t of sorted) {
+    const r = Number(t.r_multiple || 0);
+    if (r < -1) rBuckets[0].count += 1;
+    else if (r < 0) rBuckets[1].count += 1;
+    else if (r < 1) rBuckets[2].count += 1;
+    else if (r < 3) rBuckets[3].count += 1;
+    else rBuckets[4].count += 1;
+  }
 
   return {
     summary: {
@@ -104,6 +173,9 @@ export function computeAnalytics(trades, startingBalance = 100000) {
       netPnl,
       grossProfit,
       grossLoss,
+      totalCommission,
+      totalSwap,
+      totalVolume,
       totalTrades,
       winningTrades: wins.length,
       losingTrades: losses.length,
@@ -116,10 +188,15 @@ export function computeAnalytics(trades, startingBalance = 100000) {
       expectancyDollar,
       avgR,
       avgHoldingMinutes,
+      bestTrade: Number(bestTrade.toFixed(2)),
+      worstTrade: Number(worstTrade.toFixed(2)),
+      sqn,
       maxDrawdownAmt: Number(maxDrawdownAmt.toFixed(2)),
       maxDrawdownPct: Number(maxDrawdownPct.toFixed(2)),
       currentLossStreak,
       maxConsecutiveLosses,
+      currentWinStreak,
+      maxConsecutiveWins,
     },
     equityCurve,
     byPair: groupBy((t) => t.symbol).sort((a, b) => b.netPnl - a.netPnl),
@@ -127,7 +204,11 @@ export function computeAnalytics(trades, startingBalance = 100000) {
     byDirection: groupBy((t) => t.direction),
     byTimeframe: groupBy((t) => t.timeframe),
     bySetup: groupBy((t) => t.setup_name || 'Untagged').sort((a, b) => b.netPnl - a.netPnl),
-    byDayOfWeek: groupBy((t) => dayNames[new Date(t.opened_at).getUTCDay()] || 'Mon'),
+    byDayOfWeek,
+    byHour,
+    byMonth,
+    rDistribution: rBuckets,
+    stepProgression,
   };
 }
 

@@ -1,215 +1,621 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { WorkspaceShell } from '../components/WorkspaceShell';
-import { useTrading } from '../context/TradingContext';
+import { AnalyticsResponse, useTrading } from '../context/TradingContext';
+
+type RangePreset = 'ALL' | '7D' | '30D' | '90D' | 'CUSTOM';
 
 export const KilajoAnalytics: React.FC = () => {
-  const { analytics } = useTrading();
-  const s = analytics?.summary;
-  const curve = analytics?.equityCurve || [];
-  const byPair = analytics?.byPair || [];
-  const bySession = analytics?.bySession || [];
-  const byDirection = analytics?.byDirection || [];
-  const byDay = analytics?.byDayOfWeek || [];
+  const { analytics: defaultAnalytics, selectedAccountId, apiFetch } = useTrading();
+  const [preset, setPreset] = useState<RangePreset>('ALL');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [filteredAnalytics, setFilteredAnalytics] = useState<AnalyticsResponse | null>(null);
+  const [chartMode, setChartMode] = useState<'equity' | 'drawdown'>('equity');
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
-  const polyline = (() => {
-    if (curve.length < 2) return '';
-    const minEq = Math.min(...curve.map((p) => p.equity));
-    const maxEq = Math.max(...curve.map((p) => p.equity));
-    const span = Math.max(1, maxEq - minEq);
-    return curve
-      .map((p, idx) => {
-        const x = 16 + (idx / (curve.length - 1)) * 608;
-        const y = 168 - ((p.equity - minEq) / span) * 136;
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(' ');
+  useEffect(() => {
+    if (preset === 'ALL') {
+      setFilteredAnalytics(null);
+      return;
+    }
+
+    let fromIso = '';
+    let toIso = '';
+    if (preset === 'CUSTOM') {
+      fromIso = fromDate ? `${fromDate}T00:00:00.000Z` : '';
+      toIso = toDate ? `${toDate}T23:59:59.999Z` : '';
+    } else {
+      const days = preset === '7D' ? 7 : preset === '30D' ? 30 : 90;
+      fromIso = new Date(Date.now() - days * 86400000).toISOString();
+    }
+
+    const params = new URLSearchParams({ accountId: selectedAccountId });
+    if (fromIso) params.set('from', fromIso);
+    if (toIso) params.set('to', toIso);
+
+    apiFetch<AnalyticsResponse>(`/api/analytics?${params.toString()}`)
+      .then((res) => setFilteredAnalytics(res))
+      .catch(() => {});
+  }, [preset, fromDate, toDate, selectedAccountId, apiFetch]);
+
+  const data = filteredAnalytics ?? defaultAnalytics;
+  const s = data?.summary;
+  const curve = data?.equityCurve || [];
+  const byPair = data?.byPair || [];
+  const bySession = data?.bySession || [];
+  const byDirection = data?.byDirection || [];
+  const byDay = data?.byDayOfWeek || [];
+  const byHour = data?.byHour || [];
+  const bySetup = data?.bySetup || [];
+  const byTimeframe = data?.byTimeframe || [];
+  const rDist = data?.rDistribution || [];
+  const steps = data?.stepProgression || [];
+
+  // Build SVG coordinates for Equity or Drawdown curve
+  const chartGeom = (() => {
+    if (curve.length < 2) return null;
+    if (chartMode === 'equity') {
+      const minV = Math.min(...curve.map((p) => p.equity));
+      const maxV = Math.max(...curve.map((p) => p.equity));
+      const span = Math.max(1, maxV - minV);
+      const pts = curve.map((p, idx) => {
+        const x = 58 + (idx / (curve.length - 1)) * 566;
+        const y = 170 - ((p.equity - minV) / span) * 140;
+        return { x, y, point: p };
+      });
+      return {
+        pts,
+        polyline: pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '),
+        yLabels: [maxV, minV + span * 0.5, minV].map((v) => `$${v.toLocaleString('en-US', { maximumFractionDigits: 0 })}`),
+      };
+    }
+
+    const maxDd = Math.max(1, ...curve.map((p) => p.drawdownPct));
+    const pts = curve.map((p, idx) => {
+      const x = 58 + (idx / (curve.length - 1)) * 566;
+      const y = 30 + (p.drawdownPct / maxDd) * 140;
+      return { x, y, point: p };
+    });
+    return {
+      pts,
+      polyline: pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '),
+      yLabels: ['0%', `-${(maxDd * 0.5).toFixed(2)}%`, `-${maxDd.toFixed(2)}%`],
+    };
   })();
 
+  const winRate = s?.winRate ?? 0;
+  const donutDash = 131.95;
+  const donutOffset = donutDash - (donutDash * Math.min(100, winRate)) / 100;
+  const maxAbsHourPnl = Math.max(1, ...byHour.map((h) => Math.abs(h.netPnl)));
+  const maxAbsDayPnl = Math.max(1, ...byDay.map((d) => Math.abs(d.netPnl)));
+  const maxRCount = Math.max(1, ...rDist.map((b) => b.count));
+
+  const sqnLabel =
+    (s?.sqn ?? 0) >= 3
+      ? 'Excellent Edge'
+      : (s?.sqn ?? 0) >= 2
+      ? 'Strong System'
+      : (s?.sqn ?? 0) >= 1
+      ? 'Positive Edge'
+      : 'Developing';
+
   return (
-    <WorkspaceShell title="Performance Analytics" subtitle="Quantitative Breakdown from Recorded Trades">
-      {/* Key Performance Metrics */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-md">
-        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-between gap-gutter-sm">
-          <div>
-            <span className="font-label text-label-sm text-light-on-surface-variant uppercase">PROFIT FACTOR</span>
-            <p className="font-mono text-mono-lg text-light-on-surface tabular-nums mt-1">{s?.profitFactor ?? 0}</p>
-            <span className="font-body text-[11px] text-light-on-surface-variant">Gross +${s?.grossProfit ?? 0}</span>
+    <WorkspaceShell title="Performance Analytics" subtitle="Step-by-Step Quantitative Breakdown from Recorded Trades">
+      {/* Date Range Filter Bar */}
+      <div className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(['ALL', '7D', '30D', '90D', 'CUSTOM'] as const).map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => setPreset(p)}
+              className={`px-3.5 py-1.5 rounded-full font-label text-[12px] transition-colors ${
+                preset === p
+                  ? 'bg-light-primary text-light-on-primary shadow-sm'
+                  : 'bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              {p === 'ALL' ? 'All Time' : p === 'CUSTOM' ? 'Custom Range' : `Last ${p}`}
+            </button>
+          ))}
+        </div>
+        {preset === 'CUSTOM' && (
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+              aria-label="From date"
+              className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-mono text-mono-sm"
+            />
+            <span className="text-light-on-surface-variant text-[12px]">to</span>
+            <input
+              type="date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+              aria-label="To date"
+              className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-mono text-mono-sm"
+            />
           </div>
-          <span className="w-9 h-9 rounded-full bg-success-container text-success flex items-center justify-center">
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">trending_up</span>
+        )}
+      </div>
+
+      {/* 8-Card Comprehensive KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-md">
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-between gap-2">
+          <div>
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">NET P&amp;L</span>
+            <p className={`font-mono text-mono-lg font-bold tabular-nums mt-0.5 ${(s?.netPnl ?? 0) >= 0 ? 'text-success' : 'text-light-error'}`}>
+              {(s?.netPnl ?? 0) >= 0 ? '+' : '-'}${Math.abs(s?.netPnl ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </p>
+            <span className="font-body text-[11px] text-light-on-surface-variant">
+              Return {(s?.returnPct ?? 0) >= 0 ? '+' : ''}{s?.returnPct ?? 0}%
+            </span>
+          </div>
+          <span className="w-10 h-10 rounded-full bg-success-container text-success flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">trending_up</span>
           </span>
         </article>
 
-        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-between gap-gutter-sm">
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-between gap-2">
           <div>
-            <span className="font-label text-label-sm text-light-on-surface-variant uppercase">AVG WIN / AVG LOSS</span>
-            <p className="font-mono text-mono-lg text-light-on-surface tabular-nums mt-1">{s?.avgWinLossRatio ?? 0} : 1</p>
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">WIN RATE</span>
+            <p className="font-mono text-mono-lg font-bold text-light-on-surface tabular-nums mt-0.5">{winRate}%</p>
+            <span className="font-body text-[11px] text-light-on-surface-variant">
+              {s?.winningTrades ?? 0}W / {s?.losingTrades ?? 0}L / {s?.breakEvenTrades ?? 0}BE
+            </span>
+          </div>
+          <svg viewBox="0 0 56 56" className="w-12 h-12 shrink-0 -rotate-90" aria-hidden="true">
+            <circle cx="28" cy="28" r="21" fill="none" stroke="#DCE7F7" strokeWidth="6" />
+            <circle
+              cx="28"
+              cy="28"
+              r="21"
+              fill="none"
+              stroke="#1D6FF2"
+              strokeWidth="6"
+              strokeLinecap="round"
+              strokeDasharray={donutDash}
+              strokeDashoffset={donutOffset}
+            />
+          </svg>
+        </article>
+
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col justify-between gap-1.5">
+          <div className="flex items-center justify-between">
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">PROFIT FACTOR</span>
+            <span className="font-mono text-mono-md font-bold text-light-primary">{s?.profitFactor ?? 0}</span>
+          </div>
+          <div className="w-full h-2 rounded-full bg-light-error-container overflow-hidden">
+            <div
+              className="h-full bg-success rounded-full"
+              style={{
+                width: `${
+                  (s?.grossProfit ?? 0) + (s?.grossLoss ?? 0) > 0
+                    ? Math.round(((s?.grossProfit ?? 0) / ((s?.grossProfit ?? 0) + (s?.grossLoss ?? 0))) * 100)
+                    : 0
+                }%`,
+              }}
+            />
+          </div>
+          <div className="flex justify-between font-mono text-[11px]">
+            <span className="text-success">+${s?.grossProfit ?? 0}</span>
+            <span className="text-light-error">-${s?.grossLoss ?? 0}</span>
+          </div>
+        </article>
+
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-between gap-2">
+          <div>
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">AVG WIN / AVG LOSS</span>
+            <p className="font-mono text-mono-lg font-bold text-light-on-surface tabular-nums mt-0.5">{s?.avgWinLossRatio ?? 0} : 1</p>
             <span className="font-body text-[11px] text-light-on-surface-variant">
               ${s?.avgWin ?? 0} / ${s?.avgLoss ?? 0}
             </span>
           </div>
-          <span className="w-9 h-9 rounded-full bg-[#E6F0FF] text-[#1D6FF2] flex items-center justify-center">
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">emoji_events</span>
+          <span className="w-10 h-10 rounded-full bg-[#E6F0FF] text-[#1D6FF2] flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">emoji_events</span>
           </span>
         </article>
 
-        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-between gap-gutter-sm">
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-between gap-2">
           <div>
-            <span className="font-label text-label-sm text-light-on-surface-variant uppercase">MAX DRAWDOWN</span>
-            <p className="font-mono text-mono-lg text-light-error tabular-nums mt-1">-{s?.maxDrawdownPct ?? 0}%</p>
-            <span className="font-body text-[11px] text-light-on-surface-variant">-${s?.maxDrawdownAmt ?? 0}</span>
-          </div>
-          <span className="w-9 h-9 rounded-full bg-light-error-container text-light-error flex items-center justify-center">
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">south_east</span>
-          </span>
-        </article>
-
-        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-between gap-gutter-sm">
-          <div>
-            <span className="font-label text-label-sm text-light-on-surface-variant uppercase">EXPECTANCY</span>
-            <p className="font-mono text-mono-lg text-light-primary tabular-nums mt-1">
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">EXPECTANCY</span>
+            <p className={`font-mono text-mono-lg font-bold tabular-nums mt-0.5 ${(s?.expectancyDollar ?? 0) >= 0 ? 'text-light-primary' : 'text-light-error'}`}>
               {(s?.expectancyDollar ?? 0) >= 0 ? '+' : '-'}${Math.abs(s?.expectancyDollar ?? 0)}
             </p>
             <span className="font-body text-[11px] text-light-on-surface-variant">
-              Avg Hold: {s?.avgHoldingMinutes ?? 0}m
+              Avg {(s?.avgR ?? 0) >= 0 ? '+' : ''}{s?.avgR ?? 0}R • Hold {s?.avgHoldingMinutes ?? 0}m
             </span>
           </div>
-          <span className="w-9 h-9 rounded-full bg-light-secondary-container text-light-secondary flex items-center justify-center">
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">star</span>
+          <span className="w-10 h-10 rounded-full bg-light-secondary-container text-light-secondary flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">star</span>
+          </span>
+        </article>
+
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-between gap-2">
+          <div>
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">MAX DRAWDOWN</span>
+            <p className="font-mono text-mono-lg font-bold text-light-error tabular-nums mt-0.5">-{s?.maxDrawdownPct ?? 0}%</p>
+            <span className="font-body text-[11px] text-light-on-surface-variant">
+              -${s?.maxDrawdownAmt ?? 0} • Max Loss Streak: {s?.maxConsecutiveLosses ?? 0}
+            </span>
+          </div>
+          <span className="w-10 h-10 rounded-full bg-light-error-container text-light-error flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">south_east</span>
+          </span>
+        </article>
+
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-between gap-2">
+          <div>
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">SYSTEM QUALITY (SQN)</span>
+            <p className="font-mono text-mono-lg font-bold text-light-primary tabular-nums mt-0.5">{s?.sqn ?? 0}</p>
+            <span className="font-body text-[11px] text-light-on-surface-variant">
+              {sqnLabel} • Max Win Streak: {s?.maxConsecutiveWins ?? 0}
+            </span>
+          </div>
+          <span className="w-10 h-10 rounded-full bg-[#E6F0FF] text-[#1D6FF2] flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">analytics</span>
+          </span>
+        </article>
+
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-between gap-2">
+          <div>
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">BEST / WORST &amp; FEES</span>
+            <p className="font-mono text-mono-md font-bold text-light-on-surface tabular-nums mt-0.5">
+              <span className="text-success">+${s?.bestTrade ?? 0}</span> / <span className="text-light-error">-${Math.abs(s?.worstTrade ?? 0)}</span>
+            </p>
+            <span className="font-body text-[11px] text-light-on-surface-variant">
+              Vol {s?.totalVolume ?? 0} lots • Fees ${((s?.totalCommission ?? 0) + (s?.totalSwap ?? 0)).toFixed(2)}
+            </span>
+          </div>
+          <span className="w-10 h-10 rounded-full bg-warning-container text-warning flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">payments</span>
           </span>
         </article>
       </div>
 
-      {/* Equity Curve & Session Breakdown */}
+      {/* Interactive Equity & Drawdown Chart + Session/Direction */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
         <article className="lg:col-span-8 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col justify-between gap-gutter-md">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
             <div>
-              <h2 className="font-title text-title-lg text-light-on-surface">Cumulative Equity Curve</h2>
+              <h2 className="font-title text-title-lg text-light-on-surface">
+                {chartMode === 'equity' ? 'Cumulative Equity Curve' : 'Underwater Drawdown (%)'}
+              </h2>
               <p className="font-body text-body-sm text-light-on-surface-variant">
-                {s?.totalTrades ?? 0} trades • Starting ${s?.startingBalance?.toLocaleString('en-US') ?? '0'}
+                {s?.totalTrades ?? 0} closed trades • Starting ${s?.startingBalance?.toLocaleString('en-US') ?? '0'} • Current ${s?.currentBalance?.toLocaleString('en-US') ?? '0'}
               </p>
             </div>
-            <span className="px-3 py-1 rounded-full bg-success-container text-on-success-container font-mono text-mono-sm">
-              {(s?.returnPct ?? 0) >= 0 ? '+' : ''}{s?.returnPct ?? 0}%
-            </span>
+            <div className="flex items-center gap-1 bg-light-surface-container-low p-1 rounded-full border border-light-outline-variant">
+              <button
+                type="button"
+                onClick={() => setChartMode('equity')}
+                className={`px-3 py-1 rounded-full font-label text-[11px] ${
+                  chartMode === 'equity' ? 'bg-light-primary text-white' : 'text-light-on-surface-variant'
+                }`}
+              >
+                Equity ($)
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartMode('drawdown')}
+                className={`px-3 py-1 rounded-full font-label text-[11px] ${
+                  chartMode === 'drawdown' ? 'bg-light-error text-white' : 'text-light-on-surface-variant'
+                }`}
+              >
+                Drawdown (%)
+              </button>
+            </div>
           </div>
-          {polyline ? (
-            <svg viewBox="0 0 640 190" className="w-full h-52" role="img" aria-label="Equity curve">
+
+          {hoveredIdx != null && chartGeom?.pts[hoveredIdx] && (
+            <div className="px-3 py-1.5 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-wrap items-center justify-between text-[12px] font-mono">
+              <span>Step #{hoveredIdx}: {chartGeom.pts[hoveredIdx].point.label}</span>
+              <span>
+                Equity: <strong>${chartGeom.pts[hoveredIdx].point.equity.toLocaleString('en-US')}</strong> • DD: -{chartGeom.pts[hoveredIdx].point.drawdownPct}%
+              </span>
+            </div>
+          )}
+
+          {chartGeom ? (
+            <svg viewBox="0 0 640 195" className="w-full h-56" role="img" aria-label="Equity and drawdown curve">
               <defs>
-                <linearGradient id="anaCurveFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#1D6FF2" stopOpacity="0.22" />
-                  <stop offset="100%" stopColor="#1D6FF2" stopOpacity="0" />
+                <linearGradient id="anaCurveFill2" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={chartMode === 'equity' ? '#1D6FF2' : '#E11D48'} stopOpacity="0.24" />
+                  <stop offset="100%" stopColor={chartMode === 'equity' ? '#1D6FF2' : '#E11D48'} stopOpacity="0" />
                 </linearGradient>
               </defs>
-              <line x1="16" y1="36" x2="624" y2="36" stroke="#DCE7F7" strokeDasharray="4 4" />
-              <line x1="16" y1="102" x2="624" y2="102" stroke="#DCE7F7" strokeDasharray="4 4" />
-              <line x1="16" y1="168" x2="624" y2="168" stroke="#DCE7F7" strokeDasharray="4 4" />
-              <polygon fill="url(#anaCurveFill)" points={`${polyline} 624,178 16,178`} />
-              <polyline fill="none" stroke="#1D6FF2" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" points={polyline} />
+              {[30, 100, 170].map((y, idx) => (
+                <g key={y}>
+                  <text x="4" y={y + 4} fill="#64748B" fontSize="10" fontFamily="Red Hat Mono, monospace">
+                    {chartGeom.yLabels[idx]}
+                  </text>
+                  <line x1="56" y1={y} x2="626" y2={y} stroke="#DCE7F7" strokeDasharray="4 4" />
+                </g>
+              ))}
+              <polygon
+                fill="url(#anaCurveFill2)"
+                points={
+                  chartMode === 'equity'
+                    ? `${chartGeom.polyline} 624,175 58,175`
+                    : `58,30 ${chartGeom.polyline} 624,30`
+                }
+              />
+              <polyline
+                fill="none"
+                stroke={chartMode === 'equity' ? '#1D6FF2' : '#E11D48'}
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                points={chartGeom.polyline}
+              />
+              {chartGeom.pts.map((p, idx) => (
+                <circle
+                  key={idx}
+                  cx={p.x}
+                  cy={p.y}
+                  r={hoveredIdx === idx ? 6 : 3.5}
+                  fill={chartMode === 'equity' ? '#1D6FF2' : '#E11D48'}
+                  stroke="#FFFFFF"
+                  strokeWidth="1.5"
+                  onMouseEnter={() => setHoveredIdx(idx)}
+                  onMouseLeave={() => setHoveredIdx(null)}
+                  className="cursor-pointer"
+                />
+              ))}
             </svg>
           ) : (
-            <div className="h-52 rounded-xl bg-light-surface-container-low flex items-center justify-center font-body text-body-sm text-light-on-surface-variant">
-              No closed trades yet.
+            <div className="h-56 rounded-xl bg-light-surface-container-low flex items-center justify-center font-body text-body-sm text-light-on-surface-variant">
+              No closed trades in this range.
             </div>
           )}
         </article>
 
-        <article className="lg:col-span-4 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-gutter-md">
-          <h2 className="font-title text-title-md text-light-on-surface">Session &amp; Direction Split</h2>
+        {/* Session & Direction Breakdown */}
+        <article className="lg:col-span-4 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col justify-between gap-gutter-md">
           <div className="flex flex-col gap-3">
+            <h2 className="font-title text-title-md text-light-on-surface">Session Performance</h2>
             {bySession.length === 0 ? (
               <p className="font-body text-body-sm text-light-on-surface-variant">No session data yet.</p>
             ) : (
-              bySession.map((item) => (
-                <div key={item.key} className="flex items-center justify-between p-2.5 rounded-xl bg-light-surface-container-low">
-                  <div>
-                    <p className="font-label text-label-sm text-light-on-surface">{item.key}</p>
-                    <p className="font-body text-[11px] text-light-on-surface-variant">{item.trades} trades • {item.winRate}% WR</p>
+              bySession.map((item) => {
+                const maxSess = Math.max(1, ...bySession.map((x) => Math.abs(x.netPnl)));
+                const pct = Math.min(100, Math.round((Math.abs(item.netPnl) / maxSess) * 100));
+                return (
+                  <div key={item.key} className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between text-[12px]">
+                      <span className="font-label text-light-on-surface">
+                        {item.key} <span className="text-light-on-surface-variant">({item.trades} • {item.winRate}% WR)</span>
+                      </span>
+                      <span className={`font-mono font-semibold ${item.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
+                        {item.netPnl >= 0 ? '+' : '-'}${Math.abs(item.netPnl).toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-light-surface-container overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${item.netPnl >= 0 ? 'bg-success' : 'bg-light-error'}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
                   </div>
-                  <span className={`font-mono text-mono-sm font-semibold ${item.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
-                    {item.netPnl >= 0 ? '+' : '-'}${Math.abs(item.netPnl).toFixed(2)}
-                  </span>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
+
           {byDirection.length > 0 && (
-            <div className="pt-2 border-t border-light-outline-variant flex items-center justify-between gap-2">
-              {byDirection.map((d) => (
-                <div key={d.key} className="flex-1 p-2 rounded-xl bg-light-surface-container-low text-center">
-                  <p className="font-label text-[11px] text-light-on-surface-variant">{d.key}</p>
-                  <p className={`font-mono text-mono-sm font-semibold ${d.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
-                    {d.winRate}% ({d.trades})
-                  </p>
-                </div>
-              ))}
+            <div className="pt-3 border-t border-light-outline-variant flex flex-col gap-2">
+              <span className="font-label text-label-sm text-light-on-surface-variant uppercase">Long vs Short</span>
+              <div className="grid grid-cols-2 gap-2">
+                {byDirection.map((d) => (
+                  <div key={d.key} className="p-2.5 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
+                    <div className="flex items-center justify-between">
+                      <span className="font-label text-[11px] text-light-on-surface">{d.key}</span>
+                      <span className="font-mono text-[11px] text-light-on-surface-variant">{d.trades}</span>
+                    </div>
+                    <p className={`font-mono text-mono-sm font-bold mt-0.5 ${d.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
+                      {d.netPnl >= 0 ? '+' : '-'}${Math.abs(d.netPnl).toFixed(2)}
+                    </p>
+                    <span className="font-body text-[11px] text-light-on-surface-variant">{d.winRate}% WR</span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </article>
       </div>
 
-      {/* Day of Week & Pair Breakdown */}
+      {/* Hourly Performance & Day of Week Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg">
-        <div className="lg:col-span-8 overflow-x-auto rounded-2xl border border-light-outline-variant bg-light-surface-container-lowest">
-          <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex items-center justify-between">
-            <h2 className="font-title text-title-md text-light-on-surface">Performance by Currency Pair</h2>
-            <Link to="/journal" className="font-label text-[12px] text-light-primary hover:underline">
-              View All Trades →
-            </Link>
+        <article className="lg:col-span-7 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-gutter-md">
+          <div className="flex items-center justify-between">
+            <h2 className="font-title text-title-md text-light-on-surface">Performance by Hour (UTC)</h2>
+            <span className="font-body text-[11px] text-light-on-surface-variant">Net P&amp;L per entry hour</span>
           </div>
-          <table className="w-full text-left border-collapse">
-            <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
-              <tr>
-                <th className="px-gutter-lg py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase">Pair</th>
-                <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">Trades</th>
-                <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">Win Rate</th>
-                <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">Expectancy</th>
-                <th className="px-gutter-lg py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">Net P&amp;L</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-light-outline-variant">
-              {byPair.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="px-gutter-lg py-6 text-center font-body text-body-sm text-light-on-surface-variant">
-                    No pair statistics available yet.
-                  </td>
-                </tr>
-              ) : (
-                byPair.map((row) => (
-                  <tr key={row.key}>
-                    <td className="px-gutter-lg py-3 font-mono text-mono-md font-semibold text-light-on-surface">{row.key}</td>
-                    <td className="px-gutter-md py-3 font-mono text-mono-md text-right">{row.trades}</td>
-                    <td className="px-gutter-md py-3 font-mono text-mono-md text-right">{row.winRate}%</td>
-                    <td className={`px-gutter-md py-3 font-mono text-mono-md font-semibold text-right ${row.expectancyR >= 0 ? 'text-success' : 'text-light-error'}`}>
-                      {row.expectancyR >= 0 ? '+' : ''}{row.expectancyR}R
-                    </td>
-                    <td className={`px-gutter-lg py-3 font-mono text-mono-md font-semibold text-right ${row.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
-                      {row.netPnl >= 0 ? '+' : '-'}${Math.abs(row.netPnl).toFixed(2)}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+          {byHour.length === 0 ? (
+            <p className="font-body text-body-sm text-light-on-surface-variant">No hourly data yet.</p>
+          ) : (
+            <div className="flex items-end gap-2 h-40 pt-4 overflow-x-auto pb-1">
+              {byHour.map((h) => {
+                const barH = Math.max(8, Math.round((Math.abs(h.netPnl) / maxAbsHourPnl) * 96));
+                return (
+                  <div key={h.key} className="flex flex-col items-center justify-end min-w-[44px] flex-1 gap-1" title={`${h.key}: ${h.trades} trades, ${h.winRate}% WR, $${h.netPnl}`}>
+                    <span className={`font-mono text-[10px] ${h.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
+                      {h.netPnl >= 0 ? '+' : '-'}${Math.abs(h.netPnl).toFixed(0)}
+                    </span>
+                    <div
+                      style={{ height: `${barH}px` }}
+                      className={`w-6 rounded-t-lg ${h.netPnl >= 0 ? 'bg-gradient-to-t from-[#0EA96B] to-[#34D399]' : 'bg-gradient-to-t from-[#E11D48] to-[#FB7185]'}`}
+                    />
+                    <span className="font-mono text-[10px] text-light-on-surface-variant">{h.key.slice(0, 2)}h</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </article>
 
-        <article className="lg:col-span-4 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-gutter-sm">
-          <h2 className="font-title text-title-md text-light-on-surface">Day of Week Performance</h2>
+        <article className="lg:col-span-5 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-gutter-md">
+          <h2 className="font-title text-title-md text-light-on-surface">Day of Week Breakdown</h2>
           {byDay.length === 0 ? (
             <p className="font-body text-body-sm text-light-on-surface-variant">No daily breakdown yet.</p>
           ) : (
-            byDay.map((d) => (
-              <div key={d.key} className="flex items-center justify-between py-2 border-b border-light-outline-variant last:border-b-0">
-                <span className="font-label text-label-sm text-light-on-surface">{d.key} ({d.trades})</span>
-                <span className={`font-mono text-mono-sm font-semibold ${d.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
-                  {d.netPnl >= 0 ? '+' : '-'}${Math.abs(d.netPnl).toFixed(2)}
-                </span>
-              </div>
-            ))
+            <div className="flex flex-col gap-2.5">
+              {byDay.map((d) => {
+                const wPct = Math.max(6, Math.round((Math.abs(d.netPnl) / maxAbsDayPnl) * 100));
+                return (
+                  <div key={d.key} className="flex items-center gap-3">
+                    <span className="w-10 font-label text-label-sm text-light-on-surface">{d.key}</span>
+                    <div className="flex-1 h-2.5 rounded-full bg-light-surface-container overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${d.netPnl >= 0 ? 'bg-light-primary' : 'bg-light-error'}`}
+                        style={{ width: `${wPct}%` }}
+                      />
+                    </div>
+                    <span className="w-16 text-right font-body text-[11px] text-light-on-surface-variant">{d.winRate}% ({d.trades})</span>
+                    <span className={`w-20 text-right font-mono text-mono-sm font-semibold ${d.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
+                      {d.netPnl >= 0 ? '+' : '-'}${Math.abs(d.netPnl).toFixed(2)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </article>
+      </div>
+
+      {/* R-Multiple Distribution & Strategy/Timeframe */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg">
+        <article className="lg:col-span-6 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-gutter-md">
+          <h2 className="font-title text-title-md text-light-on-surface">R-Multiple Distribution</h2>
+          <div className="grid grid-cols-5 gap-2 items-end h-36 pt-4">
+            {rDist.map((b) => {
+              const barH = Math.max(6, Math.round((b.count / maxRCount) * 88));
+              const isNeg = b.key.includes('-');
+              return (
+                <div key={b.key} className="flex flex-col items-center justify-end gap-1">
+                  <span className="font-mono text-[11px] font-semibold text-light-on-surface">{b.count}</span>
+                  <div
+                    style={{ height: `${barH}px` }}
+                    className={`w-full max-w-[40px] rounded-t-lg ${isNeg ? 'bg-light-error' : 'bg-light-primary'}`}
+                  />
+                  <span className="font-mono text-[10px] text-light-on-surface-variant text-center">{b.key}</span>
+                </div>
+              );
+            })}
+          </div>
+        </article>
+
+        <article className="lg:col-span-6 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-gutter-sm">
+          <h2 className="font-title text-title-md text-light-on-surface">Setup &amp; Timeframe Performance</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1.5">
+              <span className="font-label text-[11px] text-light-on-surface-variant uppercase">By Setup</span>
+              {bySetup.slice(0, 4).map((st) => (
+                <div key={st.key} className="flex justify-between p-2 rounded-xl bg-light-surface-container-low text-[12px]">
+                  <span className="truncate">{st.key} ({st.trades})</span>
+                  <span className={`font-mono font-semibold ${st.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
+                    {st.netPnl >= 0 ? '+' : '-'}${Math.abs(st.netPnl).toFixed(0)}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <span className="font-label text-[11px] text-light-on-surface-variant uppercase">By Timeframe</span>
+              {byTimeframe.slice(0, 4).map((tf) => (
+                <div key={tf.key} className="flex justify-between p-2 rounded-xl bg-light-surface-container-low text-[12px]">
+                  <span>{tf.key} ({tf.winRate}% WR)</span>
+                  <span className={`font-mono font-semibold ${tf.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
+                    {tf.netPnl >= 0 ? '+' : '-'}${Math.abs(tf.netPnl).toFixed(0)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </article>
+      </div>
+
+      {/* Currency Pair Table */}
+      <div className="overflow-x-auto rounded-2xl border border-light-outline-variant bg-light-surface-container-lowest">
+        <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex items-center justify-between">
+          <h2 className="font-title text-title-md text-light-on-surface">Performance by Currency Pair</h2>
+          <Link to="/journal" className="font-label text-[12px] text-light-primary hover:underline">
+            View All Trades →
+          </Link>
+        </div>
+        <table className="w-full text-left border-collapse">
+          <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
+            <tr>
+              <th className="px-gutter-lg py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase">Pair</th>
+              <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">Trades</th>
+              <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">Win Rate</th>
+              <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">Expectancy</th>
+              <th className="px-gutter-lg py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">Net P&amp;L</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-light-outline-variant">
+            {byPair.map((row) => (
+              <tr key={row.key}>
+                <td className="px-gutter-lg py-3 font-mono text-mono-md font-semibold text-light-on-surface">{row.key}</td>
+                <td className="px-gutter-md py-3 font-mono text-mono-md text-right">{row.trades}</td>
+                <td className="px-gutter-md py-3 font-mono text-mono-md text-right">{row.winRate}%</td>
+                <td className={`px-gutter-md py-3 font-mono text-mono-md font-semibold text-right ${row.expectancyR >= 0 ? 'text-success' : 'text-light-error'}`}>
+                  {row.expectancyR >= 0 ? '+' : ''}{row.expectancyR}R
+                </td>
+                <td className={`px-gutter-lg py-3 font-mono text-mono-md font-semibold text-right ${row.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
+                  {row.netPnl >= 0 ? '+' : '-'}${Math.abs(row.netPnl).toFixed(2)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Step-by-Step Trade-by-Trade Analysis */}
+      <div className="overflow-x-auto rounded-2xl border border-light-outline-variant bg-light-surface-container-lowest">
+        <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex items-center justify-between">
+          <div>
+            <h2 className="font-title text-title-md text-light-on-surface">Step-by-Step Trade Progression ({steps.length})</h2>
+            <p className="font-body text-[12px] text-light-on-surface-variant">Every single trade in chronological order with running equity, win rate, and drawdown</p>
+          </div>
+        </div>
+        <table className="w-full text-left border-collapse">
+          <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
+            <tr>
+              <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase">Step</th>
+              <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase">Closed</th>
+              <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase">Pair</th>
+              <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase">Side</th>
+              <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase text-right">Net P&amp;L</th>
+              <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase text-right">Running WR</th>
+              <th className="px-gutter-md py-2 font-label text-label-sm text-light-on-surface-variant uppercase text-right">Drawdown</th>
+              <th className="px-gutter-lg py-2 font-label text-label-sm text-light-on-surface-variant uppercase text-right">Equity</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-light-outline-variant">
+            {steps.map((st) => (
+              <tr key={st.id} className="hover:bg-light-surface-container-low">
+                <td className="px-gutter-md py-2.5 font-mono text-mono-sm text-light-on-surface-variant">#{st.step}</td>
+                <td className="px-gutter-md py-2.5 font-mono text-[12px] text-light-on-surface-variant">{st.date}</td>
+                <td className="px-gutter-md py-2.5 font-mono text-mono-sm font-semibold text-light-on-surface">{st.symbol}</td>
+                <td className="px-gutter-md py-2.5">
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-label ${st.direction === 'LONG' ? 'bg-success-container text-on-success-container' : 'bg-light-error-container text-light-on-error-container'}`}>
+                    {st.direction}
+                  </span>
+                </td>
+                <td className={`px-gutter-md py-2.5 font-mono text-mono-sm font-semibold text-right ${st.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
+                  {st.netPnl >= 0 ? '+' : '-'}${Math.abs(st.netPnl).toFixed(2)}
+                </td>
+                <td className="px-gutter-md py-2.5 font-mono text-mono-sm text-right">{st.runningWinRate}%</td>
+                <td className="px-gutter-md py-2.5 font-mono text-mono-sm text-light-error text-right">-{st.drawdownPct}%</td>
+                <td className="px-gutter-lg py-2.5 font-mono text-mono-sm font-semibold text-right">
+                  ${st.cumulativeEquity.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </WorkspaceShell>
   );

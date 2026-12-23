@@ -60,6 +60,9 @@ export interface AnalyticsResponse {
     netPnl: number;
     grossProfit: number;
     grossLoss: number;
+    totalCommission?: number;
+    totalSwap?: number;
+    totalVolume?: number;
     totalTrades: number;
     winningTrades: number;
     losingTrades: number;
@@ -72,10 +75,15 @@ export interface AnalyticsResponse {
     expectancyDollar: number;
     avgR: number;
     avgHoldingMinutes: number;
+    bestTrade?: number;
+    worstTrade?: number;
+    sqn?: number;
     maxDrawdownAmt: number;
     maxDrawdownPct: number;
     currentLossStreak: number;
     maxConsecutiveLosses: number;
+    currentWinStreak?: number;
+    maxConsecutiveWins?: number;
   };
   equityCurve: Array<{ label: string; date: string; equity: number; drawdownPct: number }>;
   byPair: Array<{ key: string; trades: number; wins: number; netPnl: number; winRate: number; expectancyR: number }>;
@@ -84,6 +92,21 @@ export interface AnalyticsResponse {
   byTimeframe: Array<{ key: string; trades: number; wins: number; netPnl: number; winRate: number; expectancyR: number }>;
   bySetup: Array<{ key: string; trades: number; wins: number; netPnl: number; winRate: number; expectancyR: number }>;
   byDayOfWeek: Array<{ key: string; trades: number; wins: number; netPnl: number; winRate: number; expectancyR: number }>;
+  byHour?: Array<{ key: string; trades: number; wins: number; netPnl: number; winRate: number; expectancyR: number }>;
+  byMonth?: Array<{ key: string; trades: number; wins: number; netPnl: number; winRate: number; expectancyR: number }>;
+  rDistribution?: Array<{ key: string; count: number }>;
+  stepProgression?: Array<{
+    step: number;
+    id: string;
+    date: string;
+    symbol: string;
+    direction: string;
+    netPnl: number;
+    rMultiple: number;
+    cumulativeEquity: number;
+    drawdownPct: number;
+    runningWinRate: number;
+  }>;
 }
 
 interface TradingContextValue {
