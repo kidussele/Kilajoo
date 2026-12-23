@@ -12,7 +12,14 @@ export const KilajoAnalytics: React.FC = () => {
   const [toDate, setToDate] = useState('');
   const [filteredAnalytics, setFilteredAnalytics] = useState<AnalyticsResponse | null>(null);
   const [chartMode, setChartMode] = useState<'equity' | 'drawdown'>('equity');
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [cursorHover, setCursorHover] = useState<{
+    x: number;
+    y: number;
+    equity: number;
+    drawdownPct: number;
+    stepIdx: number;
+    label: string;
+  } | null>(null);
 
   useEffect(() => {
     if (preset === 'ALL') {
@@ -309,62 +316,132 @@ export const KilajoAnalytics: React.FC = () => {
             </div>
           </div>
 
-          {hoveredIdx != null && chartGeom?.pts[hoveredIdx] && (
-            <div className="px-3 py-1.5 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-wrap items-center justify-between text-[12px] font-mono">
-              <span>Step #{hoveredIdx}: {chartGeom.pts[hoveredIdx].point.label}</span>
-              <span>
-                Equity: <strong>${chartGeom.pts[hoveredIdx].point.equity.toLocaleString('en-US')}</strong> • DD: -{chartGeom.pts[hoveredIdx].point.drawdownPct}%
-              </span>
-            </div>
-          )}
-
           {chartGeom ? (
-            <svg viewBox="0 0 640 195" className="w-full h-56" role="img" aria-label="Equity and drawdown curve">
-              <defs>
-                <linearGradient id="anaCurveFill2" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={chartMode === 'equity' ? '#1D6FF2' : '#E11D48'} stopOpacity="0.24" />
-                  <stop offset="100%" stopColor={chartMode === 'equity' ? '#1D6FF2' : '#E11D48'} stopOpacity="0" />
-                </linearGradient>
-              </defs>
-              {[30, 100, 170].map((y, idx) => (
-                <g key={y}>
-                  <text x="4" y={y + 4} fill="#64748B" fontSize="10" fontFamily="Red Hat Mono, monospace">
-                    {chartGeom.yLabels[idx]}
-                  </text>
-                  <line x1="56" y1={y} x2="626" y2={y} stroke="#DCE7F7" strokeDasharray="4 4" />
-                </g>
-              ))}
-              <polygon
-                fill="url(#anaCurveFill2)"
-                points={
-                  chartMode === 'equity'
-                    ? `${chartGeom.polyline} 624,175 58,175`
-                    : `58,30 ${chartGeom.polyline} 624,30`
-                }
-              />
-              <polyline
-                fill="none"
-                stroke={chartMode === 'equity' ? '#1D6FF2' : '#E11D48'}
-                strokeWidth="3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                points={chartGeom.polyline}
-              />
-              {chartGeom.pts.map((p, idx) => (
-                <circle
-                  key={idx}
-                  cx={p.x}
-                  cy={p.y}
-                  r={hoveredIdx === idx ? 6 : 3.5}
-                  fill={chartMode === 'equity' ? '#1D6FF2' : '#E11D48'}
-                  stroke="#FFFFFF"
-                  strokeWidth="1.5"
-                  onMouseEnter={() => setHoveredIdx(idx)}
-                  onMouseLeave={() => setHoveredIdx(null)}
-                  className="cursor-pointer"
+            <div className="relative w-full">
+              <svg
+                viewBox="0 0 640 195"
+                className="w-full h-56 cursor-crosshair select-none"
+                role="img"
+                aria-label="Equity and drawdown curve"
+                onMouseMove={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (!rect.width || chartGeom.pts.length < 2) return;
+                  const rawX = ((e.clientX - rect.left) / rect.width) * 640;
+                  const clampedX = Math.max(58, Math.min(624, rawX));
+                  const ratio = (clampedX - 58) / 566;
+                  const exactIdx = ratio * (chartGeom.pts.length - 1);
+                  const i0 = Math.min(chartGeom.pts.length - 2, Math.max(0, Math.floor(exactIdx)));
+                  const i1 = i0 + 1;
+                  const frac = exactIdx - i0;
+                  const p0 = chartGeom.pts[i0];
+                  const p1 = chartGeom.pts[i1];
+                  const y = p0.y + (p1.y - p0.y) * frac;
+                  const equity = p0.point.equity + (p1.point.equity - p0.point.equity) * frac;
+                  const drawdownPct = p0.point.drawdownPct + (p1.point.drawdownPct - p0.point.drawdownPct) * frac;
+                  const nearestIdx = Math.round(exactIdx);
+                  setCursorHover({
+                    x: clampedX,
+                    y,
+                    equity,
+                    drawdownPct,
+                    stepIdx: nearestIdx,
+                    label: chartGeom.pts[nearestIdx].point.label,
+                  });
+                }}
+                onMouseLeave={() => setCursorHover(null)}
+              >
+                <defs>
+                  <linearGradient id="anaCurveFill2" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={chartMode === 'equity' ? '#1D6FF2' : '#E11D48'} stopOpacity="0.20" />
+                    <stop offset="100%" stopColor={chartMode === 'equity' ? '#1D6FF2' : '#E11D48'} stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                {[30, 100, 170].map((y, idx) => (
+                  <g key={y}>
+                    <text x="4" y={y + 4} fill="#64748B" fontSize="10" fontFamily="Red Hat Mono, monospace">
+                      {chartGeom.yLabels[idx]}
+                    </text>
+                    <line x1="58" y1={y} x2="624" y2={y} stroke="#DCE7F7" strokeOpacity="0.7" strokeDasharray="4 4" />
+                  </g>
+                ))}
+                <polygon
+                  fill="url(#anaCurveFill2)"
+                  points={
+                    chartMode === 'equity'
+                      ? `${chartGeom.polyline} 624,175 58,175`
+                      : `58,30 ${chartGeom.polyline} 624,30`
+                  }
                 />
-              ))}
-            </svg>
+                <polyline
+                  fill="none"
+                  stroke={chartMode === 'equity' ? '#1D6FF2' : '#E11D48'}
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  points={chartGeom.polyline}
+                />
+                {cursorHover && (
+                  <g pointerEvents="none">
+                    <line
+                      x1={cursorHover.x}
+                      y1="24"
+                      x2={cursorHover.x}
+                      y2="175"
+                      stroke="#94A3B8"
+                      strokeWidth="1"
+                      strokeDasharray="3 3"
+                    />
+                    <line
+                      x1="58"
+                      y1={cursorHover.y}
+                      x2="624"
+                      y2={cursorHover.y}
+                      stroke="#94A3B8"
+                      strokeWidth="1"
+                      strokeDasharray="3 3"
+                    />
+                    <circle
+                      cx={cursorHover.x}
+                      cy={cursorHover.y}
+                      r="9"
+                      fill={chartMode === 'equity' ? '#1D6FF2' : '#E11D48'}
+                      fillOpacity="0.18"
+                    />
+                    <circle
+                      cx={cursorHover.x}
+                      cy={cursorHover.y}
+                      r="4.5"
+                      fill={chartMode === 'equity' ? '#1D6FF2' : '#E11D48'}
+                      stroke="#FFFFFF"
+                      strokeWidth="2"
+                    />
+                  </g>
+                )}
+              </svg>
+
+              {cursorHover && (
+                <div
+                  className="pointer-events-none absolute z-10 px-3 py-2 rounded-xl bg-light-inverse-surface text-light-inverse-on-surface shadow-lg border border-white/10 text-[11px] font-mono whitespace-nowrap"
+                  style={{
+                    left: `${Math.min(76, Math.max(10, (cursorHover.x / 640) * 100))}%`,
+                    top: `${Math.max(4, (cursorHover.y / 195) * 100 - 26)}%`,
+                    transform: 'translate(-50%, -100%)',
+                  }}
+                >
+                  <div className="font-semibold text-[12px]">
+                    {chartMode === 'equity'
+                      ? `$${cursorHover.equity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                      : `-${cursorHover.drawdownPct.toFixed(2)}%`}
+                  </div>
+                  <div className="opacity-80 text-[10px]">
+                    Step #{cursorHover.stepIdx} • {cursorHover.label} •{' '}
+                    {chartMode === 'equity'
+                      ? `DD -${cursorHover.drawdownPct.toFixed(2)}%`
+                      : `Eq $${cursorHover.equity.toLocaleString('en-US', { maximumFractionDigits: 0 })}`}
+                  </div>
+                </div>
+              )}
+            </div>
           ) : (
             <div className="h-56 rounded-xl bg-light-surface-container-low flex items-center justify-center font-body text-body-sm text-light-on-surface-variant">
               No closed trades in this range.
