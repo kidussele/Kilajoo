@@ -9,7 +9,7 @@ function formatOptionalPrice(val: number | null | undefined): string {
 
 function formatTradeRR(t: ApiTrade): string {
   if (t.stop_loss == null || t.stop_loss <= 0) return '';
-  const risk = Math.abs(t.entry_price - t.stop_loss);
+  const risk = t.direction === 'SHORT' ? t.stop_loss - t.entry_price : t.entry_price - t.stop_loss;
   if (risk <= 0) return '';
 
   const target =

@@ -95,10 +95,12 @@ export const LogTradeModal: React.FC<LogTradeModalProps> = ({
     const tpNum = parseFloat(takeProfit);
     const target = Number.isFinite(exitNum) ? exitNum : Number.isFinite(tpNum) ? tpNum : NaN;
     if (Number.isFinite(entryNum) && Number.isFinite(slNum) && slNum > 0 && Number.isFinite(target)) {
-      const risk = Math.abs(entryNum - slNum);
+      const risk = direction === 'SHORT' ? slNum - entryNum : entryNum - slNum;
       if (risk > 0) {
         const reward = direction === 'SHORT' ? entryNum - target : target - entryNum;
         setRMultiple((reward / risk).toFixed(2));
+      } else {
+        setRMultiple('');
       }
     }
   }, [entryPrice, exitPrice, stopLoss, takeProfit, direction]);

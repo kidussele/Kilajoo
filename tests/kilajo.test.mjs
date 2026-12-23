@@ -327,12 +327,31 @@ test('Full KILAJO workflow: MT5 EA sync, partial close aggregation, idempotency,
     });
     assert.equal(mismatchRes.status, 403);
 
-    // 13. PostgreSQL SQL/Schema translator checks
+    // 13. PostgreSQL SQL/Schema translator checks & trailed SL R:R guard
     assert.match(toPostgresSchema('id INTEGER PRIMARY KEY AUTOINCREMENT, bal REAL'), /BIGSERIAL PRIMARY KEY.*DOUBLE PRECISION/);
     assert.equal(
       toPostgresSql('INSERT OR IGNORE INTO strategy_tags (id, name) VALUES (?, ?)'),
       'INSERT INTO strategy_tags (id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING'
     );
+
+    // Trailed SL above entry on LONG (e.g. Entry=1.06729, SL=1.06734, Exit=1.0704) must NOT inflate R to 62.20
+    const trailedRes = await fetch(`${app.baseUrl}/api/trades`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'user_a' },
+      body: JSON.stringify({
+        accountId: acc2.id,
+        symbol: 'EURUSD',
+        direction: 'LONG',
+        entryPrice: 1.06729,
+        exitPrice: 1.0704,
+        stopLoss: 1.06734,
+        takeProfit: 1.0704,
+        netPnl: 306,
+      }),
+    });
+    assert.equal(trailedRes.status, 201);
+    const { trade: trailedTrade } = await trailedRes.json();
+    assert.equal(trailedTrade.r_multiple, 0);
   } finally {
     await app.close();
   }

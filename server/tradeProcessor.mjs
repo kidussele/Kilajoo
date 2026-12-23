@@ -15,8 +15,10 @@ export function calculatePips(symbol, direction, entryPrice, exitPrice) {
 }
 
 export function calculateRMultiple(direction, entryPrice, exitPrice, stopLoss) {
-  if (!Number.isFinite(stopLoss) || !stopLoss || !Number.isFinite(exitPrice)) return 0;
-  const riskDist = Math.abs(entryPrice - stopLoss);
+  if (!Number.isFinite(stopLoss) || stopLoss <= 0 || !Number.isFinite(exitPrice)) return 0;
+  // Stop loss must be on the risk side of entry (below entry for LONG, above entry for SHORT).
+  // A trailed/breakeven SL past entry does not represent initial risk and must not inflate R.
+  const riskDist = direction === 'SHORT' ? stopLoss - entryPrice : entryPrice - stopLoss;
   if (riskDist <= 0) return 0;
   const rewardDist = direction === 'SHORT' ? entryPrice - exitPrice : exitPrice - entryPrice;
   return Number((rewardDist / riskDist).toFixed(2));
@@ -257,26 +259,42 @@ export async function processMt5Event(db, account, payload) {
       [tradeId]
     );
 
-    let dealSl = null;
-    let dealTp = null;
+    // Prefer the initial SL from the entry (IN) deal so trailing SL to breakeven does not overwrite initial risk
+    let initialDealSl = null;
+    let latestDealTp = null;
     for (const d of posDeals) {
       if (d.raw_json) {
         try {
           const parsed = JSON.parse(d.raw_json);
-          if (parsed.sl != null && Number(parsed.sl) > 0) dealSl = Number(parsed.sl);
-          if (parsed.tp != null && Number(parsed.tp) > 0) dealTp = Number(parsed.tp);
+          const pSl = parsed.sl != null && Number(parsed.sl) > 0 ? Number(parsed.sl) : null;
+          const pTp = parsed.tp != null && Number(parsed.tp) > 0 ? Number(parsed.tp) : null;
+          if (pSl != null && initialDealSl == null) {
+            const isRiskSide = firstDeal.direction === 'SHORT' ? pSl > weightedEntry : pSl < weightedEntry;
+            if (d.entry_type === 'IN' || isRiskSide) {
+              initialDealSl = pSl;
+            }
+          }
+          if (pTp != null) latestDealTp = pTp;
         } catch {
           // ignore invalid raw_json
         }
       }
     }
 
-    const sl = existingPos?.sl && Number(existingPos.sl) > 0
-      ? Number(existingPos.sl)
-      : dealSl ?? (existingTrade?.stop_loss && Number(existingTrade.stop_loss) > 0 ? Number(existingTrade.stop_loss) : null);
+    const existingSlValid =
+      existingTrade?.stop_loss &&
+      Number(existingTrade.stop_loss) > 0 &&
+      (firstDeal.direction === 'SHORT'
+        ? Number(existingTrade.stop_loss) > weightedEntry
+        : Number(existingTrade.stop_loss) < weightedEntry);
+
+    const sl =
+      initialDealSl ??
+      (existingSlValid ? Number(existingTrade.stop_loss) : null) ??
+      (existingPos?.sl && Number(existingPos.sl) > 0 ? Number(existingPos.sl) : null);
     const tp = existingPos?.tp && Number(existingPos.tp) > 0
       ? Number(existingPos.tp)
-      : dealTp ?? (existingTrade?.take_profit && Number(existingTrade.take_profit) > 0 ? Number(existingTrade.take_profit) : null);
+      : latestDealTp ?? (existingTrade?.take_profit && Number(existingTrade.take_profit) > 0 ? Number(existingTrade.take_profit) : null);
     const pips = weightedExit ? calculatePips(firstDeal.symbol, firstDeal.direction, weightedEntry, weightedExit) : 0;
     const rMultiple =
       weightedExit && sl
