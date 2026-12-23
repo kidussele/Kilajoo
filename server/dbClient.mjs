@@ -4,7 +4,7 @@ import { openDatabase, SYSTEM_ICT_TAGS } from './db.mjs';
 
 export function toPostgresSchema(sql) {
   return sql
-    .replace(/INTEGER PRIMARY KEY AUTOINCREMENT/gi, 'BIGSERIAL PRIMARY KEY')
+    .replace(/INTEGER PRIMARY KEY(\s+AUTOINCREMENT)?/gi, 'BIGSERIAL PRIMARY KEY')
     .replace(/\bREAL\b/g, 'DOUBLE PRECISION');
 }
 
@@ -306,14 +306,17 @@ const SCHEMA_STATEMENTS = [
 ];
 
 export function createDbAdapter(dbPathOverride) {
-  const pgUrl = process.env.POSTGRES_URL || process.env.DATABASE_URL || '';
+  const rawPgUrl = process.env.POSTGRES_URL_NON_POOLING || process.env.POSTGRES_URL || process.env.DATABASE_URL || '';
   const usePostgres =
-    /^postgres(ql)?:\/\//i.test(pgUrl) && dbPathOverride !== ':memory:';
+    /^postgres(ql)?:\/\//i.test(rawPgUrl) && dbPathOverride !== ':memory:';
 
   if (usePostgres) {
+    // Strip sslmode from URL so explicit ssl: { rejectUnauthorized: false } works with Supabase/Vercel poolers
+    const cleanPgUrl = rawPgUrl.replace(/([?&])sslmode=[^&]*(&?)/i, (_, p1, p2) => (p1 === '?' && p2 ? '?' : p2 ? p1 : ''));
+    const isLocalPg = cleanPgUrl.includes('localhost') || cleanPgUrl.includes('127.0.0.1');
     const pool = new pg.Pool({
-      connectionString: pgUrl,
-      ssl: pgUrl.includes('localhost') || pgUrl.includes('127.0.0.1') ? false : { rejectUnauthorized: false },
+      connectionString: cleanPgUrl,
+      ssl: isLocalPg ? false : { rejectUnauthorized: false },
     });
 
     let initPromise = null;
@@ -326,8 +329,8 @@ export function createDbAdapter(dbPathOverride) {
               await client.query(toPostgresSchema(stmt));
             }
             await client.query(
-              'INSERT INTO migrations (name, applied_at) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING',
-              ['001_initial_schema', new Date().toISOString()]
+              'INSERT INTO migrations (id, name, applied_at) VALUES ($1, $2, $3) ON CONFLICT (name) DO NOTHING',
+              [1, '001_initial_schema', new Date().toISOString()]
             );
           } finally {
             client.release();
