@@ -34,8 +34,16 @@ export function computeAnalytics(trades, startingBalance = 100000) {
     totalTrades > 0
       ? Math.round(sorted.reduce((s, t) => s + Number(t.holding_minutes || 0), 0) / totalTrades)
       : 0;
+  const avgWinHoldingMinutes =
+    wins.length > 0
+      ? Math.round(wins.reduce((s, t) => s + Number(t.holding_minutes || 0), 0) / wins.length)
+      : 0;
+  const avgLossHoldingMinutes =
+    losses.length > 0
+      ? Math.round(losses.reduce((s, t) => s + Number(t.holding_minutes || 0), 0) / losses.length)
+      : 0;
 
-  // System Quality Number (SQN) & Best/Worst
+  // System Quality Number (SQN), Sharpe, Sortino & Best/Worst
   let bestTrade = 0;
   let worstTrade = 0;
   if (totalTrades > 0) {
@@ -49,6 +57,13 @@ export function computeAnalytics(trades, startingBalance = 100000) {
       : 0;
   const stdDev = Math.sqrt(variance);
   const sqn = stdDev > 0 && totalTrades > 0 ? Number(((Math.sqrt(totalTrades) * meanPnl) / stdDev).toFixed(2)) : 0;
+  const sharpeRatio = stdDev > 0 && totalTrades > 0 ? Number((meanPnl / stdDev).toFixed(2)) : 0;
+  const downsideSqSum = sorted.reduce((s, t) => {
+    const p = Number(t.net_pnl || 0);
+    return p < 0 ? s + p * p : s;
+  }, 0);
+  const downsideDev = totalTrades > 1 ? Math.sqrt(downsideSqSum / (totalTrades - 1)) : 0;
+  const sortinoRatio = downsideDev > 0 && totalTrades > 0 ? Number((meanPnl / downsideDev).toFixed(2)) : 0;
 
   // Equity curve, Drawdown, Streaks & Step-by-step progression
   let equity = startingBalance;
@@ -148,6 +163,28 @@ export function computeAnalytics(trades, startingBalance = 100000) {
     a.key.localeCompare(b.key)
   );
 
+  const byDate = groupBy((t) => (t.closed_at || t.opened_at || '').slice(0, 10))
+    .sort((a, b) => a.key.localeCompare(b.key))
+    .slice(-30);
+
+  const holdingBucketOrder = ['< 15m', '15m - 1h', '1h - 4h', '4h - 24h', '24h+'];
+  const byHoldingBucket = groupBy((t) => {
+    const m = Number(t.holding_minutes || 0);
+    if (m < 15) return '< 15m';
+    if (m < 60) return '15m - 1h';
+    if (m < 240) return '1h - 4h';
+    if (m < 1440) return '4h - 24h';
+    return '24h+';
+  }).sort((a, b) => holdingBucketOrder.indexOf(a.key) - holdingBucketOrder.indexOf(b.key));
+
+  const byMindset = groupBy((t) => t.mindset || 'Untagged').sort((a, b) => b.netPnl - a.netPnl);
+
+  const returnPct = startingBalance > 0 ? Number(((netPnl / startingBalance) * 100).toFixed(2)) : 0;
+  const recoveryFactor =
+    maxDrawdownAmt > 0 ? Number((netPnl / maxDrawdownAmt).toFixed(2)) : netPnl > 0 ? 99.99 : 0;
+  const calmarRatio =
+    maxDrawdownPct > 0 ? Number((returnPct / maxDrawdownPct).toFixed(2)) : returnPct > 0 ? 99.99 : 0;
+
   // R-Multiple distribution buckets
   const rBuckets = [
     { key: '< -1R', count: 0 },
@@ -169,7 +206,7 @@ export function computeAnalytics(trades, startingBalance = 100000) {
     summary: {
       startingBalance,
       currentBalance: Number(equity.toFixed(2)),
-      returnPct: startingBalance > 0 ? Number(((netPnl / startingBalance) * 100).toFixed(2)) : 0,
+      returnPct,
       netPnl,
       grossProfit,
       grossLoss,
@@ -188,9 +225,15 @@ export function computeAnalytics(trades, startingBalance = 100000) {
       expectancyDollar,
       avgR,
       avgHoldingMinutes,
+      avgWinHoldingMinutes,
+      avgLossHoldingMinutes,
       bestTrade: Number(bestTrade.toFixed(2)),
       worstTrade: Number(worstTrade.toFixed(2)),
       sqn,
+      sharpeRatio,
+      sortinoRatio,
+      recoveryFactor,
+      calmarRatio,
       maxDrawdownAmt: Number(maxDrawdownAmt.toFixed(2)),
       maxDrawdownPct: Number(maxDrawdownPct.toFixed(2)),
       currentLossStreak,
@@ -207,6 +250,9 @@ export function computeAnalytics(trades, startingBalance = 100000) {
     byDayOfWeek,
     byHour,
     byMonth,
+    byDate,
+    byHoldingBucket,
+    byMindset,
     rDistribution: rBuckets,
     stepProgression,
   };

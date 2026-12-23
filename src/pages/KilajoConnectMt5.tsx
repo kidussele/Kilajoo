@@ -75,7 +75,11 @@ export const KilajoConnectMt5: React.FC = () => {
   } | null>(null);
   const [logs, setLogs] = useState<SyncLog[]>([]);
   const [logsAccountLabel, setLogsAccountLabel] = useState('');
+  const [copiedUrl, setCopiedUrl] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const connectedCount = accounts.filter((a) => a.status === 'connected').length;
+  const totalLinkedEquity = accounts.reduce((sum, a) => sum + Number(a.current_equity || 0), 0);
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,14 +144,65 @@ export const KilajoConnectMt5: React.FC = () => {
   };
 
   return (
-    <WorkspaceShell title="MT5 Integrations" subtitle="Broker-Independent KILAJO Sync EA & Token Security">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg">
+    <WorkspaceShell title="MT5 Integrations" subtitle="Broker-Independent KILAJO Sync EA, HMAC Security & Auto-Screenshots">
+      {/* Top Integration Status KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-md">
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex items-center justify-between gap-2">
+          <div>
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">CONNECTED TERMINALS</span>
+            <p className="font-mono text-mono-lg font-bold text-light-on-surface tabular-nums mt-0.5">
+              {connectedCount} <span className="text-[13px] font-medium text-light-on-surface-variant">/ {accounts.length}</span>
+            </p>
+            <span className="font-body text-[11px] text-success">Real-time OnTradeTransaction()</span>
+          </div>
+          <span className="w-10 h-10 rounded-2xl bg-success-container text-success flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">hub</span>
+          </span>
+        </article>
+
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex items-center justify-between gap-2">
+          <div>
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">LINKED EQUITY</span>
+            <p className="font-mono text-mono-lg font-bold text-success tabular-nums mt-0.5">
+              ${totalLinkedEquity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </p>
+            <span className="font-body text-[11px] text-light-on-surface-variant">Across all synced accounts</span>
+          </div>
+          <span className="w-10 h-10 rounded-2xl bg-[#E6F0FF] text-[#1D6FF2] flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">account_balance</span>
+          </span>
+        </article>
+
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex items-center justify-between gap-2">
+          <div>
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">TOKEN SECURITY</span>
+            <p className="font-mono text-mono-md font-bold text-light-primary mt-0.5">HMAC-SHA256</p>
+            <span className="font-body text-[11px] text-light-on-surface-variant">Zero broker passwords stored</span>
+          </div>
+          <span className="w-10 h-10 rounded-2xl bg-light-secondary-container text-light-secondary flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">verified_user</span>
+          </span>
+        </article>
+
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex items-center justify-between gap-2">
+          <div>
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">AUTO-SCREENSHOTS</span>
+            <p className="font-mono text-mono-md font-bold text-light-on-surface mt-0.5">MT5 + TradingView</p>
+            <span className="font-body text-[11px] text-light-on-surface-variant">Captures on open &amp; close</span>
+          </div>
+          <span className="w-10 h-10 rounded-2xl bg-warning-container text-warning flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">photo_camera</span>
+          </span>
+        </article>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
         {/* Register Account Form (Never asks for or stores broker passwords) */}
-        <article className="lg:col-span-5 p-gutter-xl rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-gutter-md">
+        <article className="lg:col-span-5 p-gutter-xl rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-gutter-md">
           <div>
             <h2 className="font-title text-title-lg text-light-on-surface">Register MT5 Account</h2>
             <p className="font-body text-body-sm text-light-on-surface-variant">
-              Generate per-account HMAC credentials for <code className="font-mono">KILAJO_Sync_EA.mq5</code>. Broker passwords are never requested or stored.
+              Generate per-account HMAC credentials &amp; <code className="font-mono">.set</code> preset for <code className="font-mono">KILAJO_Sync_EA.mq5</code>.
             </p>
           </div>
           {error && (
@@ -156,22 +211,40 @@ export const KilajoConnectMt5: React.FC = () => {
             </div>
           )}
           <form onSubmit={handleRegister} className="flex flex-col gap-gutter-sm">
-            <input type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Account Label" required className="rounded-xl border-light-outline-variant bg-light-surface-container-low" />
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[11px] text-light-on-surface-variant uppercase">Account Label</span>
+              <input type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. FundedNext $6K - Step 1" required className="rounded-xl border-light-outline-variant bg-light-surface-container-low" />
+            </label>
             <div className="grid grid-cols-2 gap-gutter-sm">
-              <input type="text" value={brokerName} onChange={(e) => setBrokerName(e.target.value)} placeholder="Broker (FTMO, IC Markets)" required className="rounded-xl border-light-outline-variant bg-light-surface-container-low" />
-              <input type="text" value={serverName} onChange={(e) => setServerName(e.target.value)} placeholder="MT5 Server" required className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-mono" />
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] text-light-on-surface-variant uppercase">Broker Name</span>
+                <input type="text" value={brokerName} onChange={(e) => setBrokerName(e.target.value)} placeholder="FTMO, FundedNext..." required className="rounded-xl border-light-outline-variant bg-light-surface-container-low" />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] text-light-on-surface-variant uppercase">MT5 Server</span>
+                <input type="text" value={serverName} onChange={(e) => setServerName(e.target.value)} placeholder="Server name" required className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-mono" />
+              </label>
             </div>
             <div className="grid grid-cols-2 gap-gutter-sm">
-              <input type="text" value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} placeholder="MT5 Account #" required className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-mono" />
-              <input type="number" value={initialBalance} onChange={(e) => setInitialBalance(e.target.value)} placeholder="Starting Balance" className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-mono" />
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] text-light-on-surface-variant uppercase">MT5 Account #</span>
+                <input type="text" value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} placeholder="e.g. 14473682" required className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-mono" />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] text-light-on-surface-variant uppercase">Starting Balance ($)</span>
+                <input type="number" value={initialBalance} onChange={(e) => setInitialBalance(e.target.value)} placeholder="100000" className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-mono" />
+              </label>
             </div>
-            <select value={accountType} onChange={(e) => setAccountType(e.target.value)} className="rounded-xl border-light-outline-variant bg-light-surface-container-low">
-              <option value="Prop Firm">Prop Firm</option>
-              <option value="Personal Live">Personal Live</option>
-              <option value="Demo">Demo</option>
-            </select>
-            <button type="submit" className="py-2.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm">
-              Generate EA Credentials
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[11px] text-light-on-surface-variant uppercase">Account Type</span>
+              <select value={accountType} onChange={(e) => setAccountType(e.target.value)} className="rounded-xl border-light-outline-variant bg-light-surface-container-low">
+                <option value="Prop Firm">Prop Firm</option>
+                <option value="Personal Live">Personal Live</option>
+                <option value="Demo">Demo</option>
+              </select>
+            </label>
+            <button type="submit" className="mt-1 py-2.5 rounded-full bg-light-primary hover:bg-light-primary-container transition-colors text-light-on-primary font-label text-label-sm shadow-sm">
+              Generate EA Credentials &amp; .set File
             </button>
           </form>
 
@@ -195,10 +268,23 @@ export const KilajoConnectMt5: React.FC = () => {
             </div>
           )}
 
-          <div className="p-gutter-md rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
-            <strong className="font-label text-label-sm text-light-on-surface">MT5 WebRequest Allowlist</strong>
+          <div className="p-gutter-md rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="font-label text-label-sm text-light-on-surface">MT5 WebRequest Allowlist</strong>
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard.writeText(KILAJO_APP_URL);
+                  setCopiedUrl(true);
+                  window.setTimeout(() => setCopiedUrl(false), 2000);
+                }}
+                className="px-2.5 py-0.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-label text-[10px] text-light-primary"
+              >
+                {copiedUrl ? 'Copied!' : 'Copy URL'}
+              </button>
+            </div>
             <p className="font-body text-[12px] text-light-on-surface-variant">
-              In MetaTrader 5, go to <strong>Tools → Options → Expert Advisors</strong>, enable <strong>Allow WebRequest for listed URL</strong>, and add:
+              In MetaTrader 5: <strong>Tools → Options → Expert Advisors</strong> → enable <strong>Allow WebRequest for listed URL</strong>:
             </p>
             <code className="font-mono text-[12px] text-light-primary select-all">{KILAJO_APP_URL}</code>
           </div>
@@ -206,44 +292,110 @@ export const KilajoConnectMt5: React.FC = () => {
 
         {/* Connected Accounts & Sync Logs */}
         <div className="lg:col-span-7 flex flex-col gap-gutter-lg">
-          <article className="p-gutter-xl rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-gutter-md">
-            <h2 className="font-title text-title-lg text-light-on-surface">Linked MT5 Accounts ({accounts.length})</h2>
+          <article className="p-gutter-xl rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-gutter-md">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="font-title text-title-lg text-light-on-surface">Linked MT5 Accounts ({accounts.length})</h2>
+                <p className="font-body text-[12px] text-light-on-surface-variant">Per-account isolated terminals with live balance &amp; heartbeat status</p>
+              </div>
+            </div>
             {accounts.length === 0 ? (
               <p className="font-body text-body-sm text-light-on-surface-variant">No accounts registered yet.</p>
             ) : (
-              <div className="flex flex-col gap-gutter-sm">
-                {accounts.map((a) => (
-                  <div key={a.id} className="p-gutter-md rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="font-title text-title-md text-light-on-surface">
-                        {a.label} <span className="font-mono text-[12px] text-light-on-surface-variant">#{a.account_number}</span>
-                      </p>
-                      <p className="font-body text-[12px] text-light-on-surface-variant">
-                        {a.broker_name} ({a.server_name}) • Status: <strong>{a.status}</strong> • Last Sync: {a.last_sync_at ? a.last_sync_at.slice(0, 19).replace('T', ' ') : 'Waiting for EA'}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button type="button" onClick={() => void handleViewLogs(a.id, a.label)} className="px-3 py-1 rounded-full border border-light-outline-variant bg-light-surface-container-lowest font-label text-[11px]">
-                        Logs
-                      </button>
-                      <button type="button" onClick={() => void handleRotate(a.id)} className="px-3 py-1 rounded-full border border-light-outline-variant bg-light-surface-container-lowest font-label text-[11px]">
-                        Rotate Token
-                      </button>
-                      {a.status === 'disconnected' ? (
-                        <button type="button" onClick={() => void handleReconnect(a.id)} className="px-3 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
-                          Reconnect
-                        </button>
-                      ) : (
-                        <button type="button" onClick={() => void handleDisconnect(a.id)} className="px-3 py-1 rounded-full border border-light-outline-variant bg-light-surface-container-lowest font-label text-[11px]">
-                          Pause Sync
-                        </button>
+              <div className="flex flex-col gap-gutter-md">
+                {accounts.map((a) => {
+                  const isConnected = a.status === 'connected';
+                  const isDisconnected = a.status === 'disconnected';
+                  return (
+                    <div
+                      key={a.id}
+                      className={`p-gutter-md rounded-2xl bg-light-surface-container-low border border-light-outline-variant border-l-4 ${
+                        isConnected
+                          ? 'border-l-success'
+                          : isDisconnected
+                          ? 'border-l-light-error'
+                          : 'border-l-warning'
+                      } flex flex-col gap-3`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5">
+                          <span
+                            className={`mt-1.5 w-2.5 h-2.5 rounded-full shrink-0 ${
+                              isConnected
+                                ? 'bg-success shadow-[0_0_8px_rgba(0,109,48,0.5)]'
+                                : isDisconnected
+                                ? 'bg-light-error'
+                                : 'bg-warning'
+                            }`}
+                          />
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-title text-title-md text-light-on-surface">{a.label}</p>
+                              <span className="px-2 py-0.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant font-mono text-[11px] font-semibold text-light-on-surface-variant">
+                                #{a.account_number}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full font-label text-[10px] uppercase font-semibold ${
+                                  isConnected
+                                    ? 'bg-success-container text-on-success-container'
+                                    : isDisconnected
+                                    ? 'bg-light-error-container text-light-on-error-container'
+                                    : 'bg-warning-container text-on-warning-container'
+                                }`}
+                              >
+                                {a.status}
+                              </span>
+                            </div>
+                            <p className="font-body text-[12px] text-light-on-surface-variant mt-0.5">
+                              {a.broker_name} ({a.server_name}) • {a.currency} • 1:{a.leverage} • {a.account_type}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="text-right">
+                          <p className="font-mono text-title-md font-bold text-success tabular-nums">
+                            ${Number(a.current_equity || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                          </p>
+                          <span className="font-mono text-[11px] text-light-on-surface-variant">
+                            Bal ${Number(a.current_balance || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                          </span>
+                        </div>
+                      </div>
+
+                      {a.last_error && (
+                        <div className="px-3 py-1.5 rounded-lg bg-light-error-container text-light-on-error-container font-mono text-[11px]">
+                          Error: {a.last_error}
+                        </div>
                       )}
-                      <button type="button" onClick={() => void handleDelete(a.id, a.label)} className="px-3 py-1 rounded-full bg-light-error-container text-light-on-error-container font-label text-[11px]">
-                        Delete
-                      </button>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant/60">
+                        <span className="font-mono text-[11px] text-light-on-surface-variant">
+                          Last Sync: {a.last_sync_at ? a.last_sync_at.slice(0, 19).replace('T', ' ') : 'Waiting for EA'}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button type="button" onClick={() => void handleViewLogs(a.id, a.label)} className="px-3 py-1 rounded-full border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container font-label text-[11px]">
+                            Logs
+                          </button>
+                          <button type="button" onClick={() => void handleRotate(a.id)} className="px-3 py-1 rounded-full border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container font-label text-[11px]">
+                            Rotate Token
+                          </button>
+                          {isDisconnected ? (
+                            <button type="button" onClick={() => void handleReconnect(a.id)} className="px-3 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
+                              Reconnect
+                            </button>
+                          ) : (
+                            <button type="button" onClick={() => void handleDisconnect(a.id)} className="px-3 py-1 rounded-full border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container font-label text-[11px]">
+                              Pause Sync
+                            </button>
+                          )}
+                          <button type="button" onClick={() => void handleDelete(a.id, a.label)} className="px-3 py-1 rounded-full bg-light-error-container text-light-on-error-container font-label text-[11px]">
+                            Delete
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </article>

@@ -316,6 +316,33 @@ export async function handleApiRequest(req, res, db, rateLimit) {
       });
 
       const account = await db.get('SELECT * FROM trading_accounts WHERE id = ?', [accId]);
+
+      if (String(accountType || '').toLowerCase().includes('prop')) {
+        const lowerLabel = String(label || '').toLowerCase();
+        const isStep2 = lowerLabel.includes('step 2') || lowerLabel.includes('step two') || lowerLabel.includes('phase 2');
+        const isFunded = lowerLabel.includes('funded') && !lowerLabel.includes('fundednext');
+        const phaseVal = isFunded ? 'Funded' : isStep2 ? 'Verification Phase 2' : 'Evaluation Phase 1';
+        const targetPct = isFunded ? 10 : isStep2 ? 5 : 8;
+        await db.run(
+          `INSERT INTO prop_firm_configs (
+            id, user_id, account_id, firm_name, account_label, phase, account_size,
+            profit_target_pct, daily_loss_limit_pct, max_drawdown_pct, min_trading_days,
+            consistency_rule_pct, expiry_date, status, is_demo, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 5, 10, 4, NULL, NULL, 'active', 0, ?)`,
+          [
+            `pf_${crypto.randomBytes(8).toString('hex')}`,
+            userId,
+            accId,
+            String(brokerName || 'Prop Firm'),
+            String(label || `${brokerName} #${accountNumber}`),
+            phaseVal,
+            bal > 0 ? bal : 10000,
+            targetPct,
+            now,
+          ]
+        );
+      }
+
       return sendJson(res, 201, {
         account,
         eaCredentials: {
@@ -700,6 +727,44 @@ export async function handleApiRequest(req, res, db, rateLimit) {
     // =========================================================================
     if (method === 'GET' && pathname === '/api/prop-firms') {
       const accountIdFilter = url.searchParams.get('accountId');
+      const accounts = await db.all('SELECT * FROM trading_accounts WHERE user_id = ?', [userId]);
+      const existingCfgs = await db.all('SELECT account_id FROM prop_firm_configs WHERE user_id = ?', [userId]);
+      const configuredAccountIds = new Set(existingCfgs.map((c) => c.account_id).filter(Boolean));
+
+      // Auto-provision prop firm config rows for any trading_accounts marked as Prop Firm
+      for (const acc of accounts) {
+        if (
+          String(acc.account_type || '').toLowerCase().includes('prop') &&
+          !configuredAccountIds.has(acc.id)
+        ) {
+          const lowerLabel = String(acc.label || '').toLowerCase();
+          const isStep2 = lowerLabel.includes('step 2') || lowerLabel.includes('step two') || lowerLabel.includes('phase 2');
+          const phaseVal = isStep2 ? 'Verification Phase 2' : 'Evaluation Phase 1';
+          const targetPct = isStep2 ? 5 : 8;
+          const accSize = Number(acc.initial_balance) > 0 ? Number(acc.initial_balance) : Number(acc.current_balance) || 10000;
+          await db.run(
+            `INSERT INTO prop_firm_configs (
+              id, user_id, account_id, firm_name, account_label, phase, account_size,
+              profit_target_pct, daily_loss_limit_pct, max_drawdown_pct, min_trading_days,
+              consistency_rule_pct, expiry_date, status, is_demo, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 5, 10, 4, NULL, NULL, 'active', ?, ?)`,
+            [
+              `pf_${crypto.randomBytes(8).toString('hex')}`,
+              userId,
+              acc.id,
+              String(acc.broker_name || 'Prop Firm'),
+              String(acc.label || `${acc.broker_name} #${acc.account_number}`),
+              phaseVal,
+              accSize,
+              targetPct,
+              acc.is_demo ? 1 : 0,
+              new Date().toISOString(),
+            ]
+          );
+          configuredAccountIds.add(acc.id);
+        }
+      }
+
       let cfgSql = 'SELECT * FROM prop_firm_configs WHERE user_id = ?';
       const cfgParams = [userId];
       if (accountIdFilter && accountIdFilter !== 'ALL') {
@@ -709,7 +774,6 @@ export async function handleApiRequest(req, res, db, rateLimit) {
       cfgSql += ' ORDER BY created_at DESC';
       const configs = await db.all(cfgSql, cfgParams);
       const trades = await db.all('SELECT * FROM trades WHERE user_id = ?', [userId]);
-      const accounts = await db.all('SELECT * FROM trading_accounts WHERE user_id = ?', [userId]);
       const accMap = new Map(accounts.map((a) => [a.id, a]));
 
       const evaluated = configs.map((c) =>
@@ -734,6 +798,37 @@ export async function handleApiRequest(req, res, db, rateLimit) {
       } = body;
       if (!firmName || !accountLabel) {
         return sendJson(res, 400, { error: 'firmName and accountLabel are required' });
+      }
+      if (accountId) {
+        const existingForAcc = await db.get(
+          'SELECT id FROM prop_firm_configs WHERE user_id = ? AND account_id = ?',
+          [userId, accountId]
+        );
+        if (existingForAcc) {
+          await db.run(
+            `UPDATE prop_firm_configs SET
+              firm_name = ?, account_label = ?, phase = ?, account_size = ?,
+              profit_target_pct = ?, daily_loss_limit_pct = ?, max_drawdown_pct = ?, min_trading_days = ?,
+              consistency_rule_pct = ?, expiry_date = ?
+             WHERE id = ? AND user_id = ?`,
+            [
+              String(firmName),
+              String(accountLabel),
+              String(phase),
+              Number(accountSize),
+              Number(profitTargetPct),
+              Number(dailyLossLimitPct),
+              Number(maxDrawdownPct),
+              Number(minTradingDays),
+              consistencyRulePct != null ? Number(consistencyRulePct) : null,
+              expiryDate,
+              existingForAcc.id,
+              userId,
+            ]
+          );
+          const updated = await db.get('SELECT * FROM prop_firm_configs WHERE id = ?', [existingForAcc.id]);
+          return sendJson(res, 201, { propFirm: updated });
+        }
       }
       const id = `pf_${crypto.randomBytes(8).toString('hex')}`;
       await db.run(
@@ -764,6 +859,31 @@ export async function handleApiRequest(req, res, db, rateLimit) {
     }
 
     const pfDelMatch = pathname.match(/^\/api\/prop-firms\/([^/]+)$/);
+    if (pfDelMatch && method === 'PUT') {
+      const existing = await db.get('SELECT * FROM prop_firm_configs WHERE id = ? AND user_id = ?', [pfDelMatch[1], userId]);
+      if (!existing) return sendJson(res, 404, { error: 'Prop firm config not found' });
+      await db.run(
+        `UPDATE prop_firm_configs SET
+          firm_name = ?, account_label = ?, phase = ?, account_size = ?,
+          profit_target_pct = ?, daily_loss_limit_pct = ?, max_drawdown_pct = ?, min_trading_days = ?
+         WHERE id = ? AND user_id = ?`,
+        [
+          String(body.firmName ?? existing.firm_name),
+          String(body.accountLabel ?? existing.account_label),
+          String(body.phase ?? existing.phase),
+          Number(body.accountSize ?? existing.account_size),
+          Number(body.profitTargetPct ?? existing.profit_target_pct),
+          Number(body.dailyLossLimitPct ?? existing.daily_loss_limit_pct),
+          Number(body.maxDrawdownPct ?? existing.max_drawdown_pct),
+          Number(body.minTradingDays ?? existing.min_trading_days),
+          pfDelMatch[1],
+          userId,
+        ]
+      );
+      const updated = await db.get('SELECT * FROM prop_firm_configs WHERE id = ?', [pfDelMatch[1]]);
+      return sendJson(res, 200, { propFirm: updated });
+    }
+
     if (method === 'DELETE' && pfDelMatch) {
       const resDel = await db.run('DELETE FROM prop_firm_configs WHERE id = ? AND user_id = ?', [pfDelMatch[1], userId]);
       if (resDel.changes === 0) return sendJson(res, 404, { error: 'Prop firm config not found' });
@@ -776,6 +896,25 @@ export async function handleApiRequest(req, res, db, rateLimit) {
     if (method === 'GET' && pathname === '/api/risk-profile') {
       const profile = await db.get('SELECT * FROM risk_profiles WHERE user_id = ?', [userId]);
       return sendJson(res, 200, { profile });
+    }
+
+    if (method === 'PUT' && pathname === '/api/auth/profile') {
+      const name = String(body.name || '').trim();
+      if (!name) return sendJson(res, 400, { error: 'Display name is required' });
+      await db.run('UPDATE users SET name = ? WHERE id = ?', [name, userId]);
+      await logAudit(db, { userId, action: 'PROFILE_UPDATED', resourceType: 'user', resourceId: userId, ip });
+      return sendJson(res, 200, { user: await db.get('SELECT * FROM users WHERE id = ?', [userId]) });
+    }
+
+    if (method === 'POST' && pathname === '/api/settings/purge-logs') {
+      const userAccounts = await db.all('SELECT id FROM trading_accounts WHERE user_id = ?', [userId]);
+      for (const acc of userAccounts) {
+        await db.run('DELETE FROM mt5_sync_logs WHERE account_id = ?', [acc.id]);
+        await db.run("UPDATE trading_accounts SET status = 'disconnected' WHERE id = ?", [acc.id]);
+        await db.run('UPDATE mt5_credentials SET is_active = 0 WHERE account_id = ?', [acc.id]);
+      }
+      await logAudit(db, { userId, action: 'PURGE_MT5_LOGS', resourceType: 'user', resourceId: userId, ip });
+      return sendJson(res, 200, { ok: true, accountsDisconnected: userAccounts.length });
     }
 
     if (method === 'PUT' && pathname === '/api/risk-profile') {

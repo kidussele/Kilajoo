@@ -34,6 +34,7 @@ export const KilajoPropGuard: React.FC = () => {
   const { apiFetch, accounts, selectedAccountId } = useTrading();
   const [propFirms, setPropFirms] = useState<PropFirmEvaluated[]>([]);
   const [showAdd, setShowAdd] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [firmName, setFirmName] = useState('FTMO');
   const [accountLabel, setAccountLabel] = useState('FTMO $100K Challenge');
   const [phase, setPhase] = useState('Evaluation Phase 1');
@@ -61,22 +62,44 @@ export const KilajoPropGuard: React.FC = () => {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/api/prop-firms', {
-      method: 'POST',
-      body: JSON.stringify({
-        accountId: accountId || null,
-        firmName,
-        accountLabel,
-        phase,
-        accountSize: parseFloat(accountSize) || 100000,
-        profitTargetPct: parseFloat(profitTargetPct) || 10,
-        dailyLossLimitPct: parseFloat(dailyLossLimitPct) || 5,
-        maxDrawdownPct: parseFloat(maxDrawdownPct) || 10,
-        minTradingDays: parseInt(minTradingDays, 10) || 4,
-      }),
-    });
+    const payload = {
+      accountId: accountId || null,
+      firmName,
+      accountLabel,
+      phase,
+      accountSize: parseFloat(accountSize) || 100000,
+      profitTargetPct: parseFloat(profitTargetPct) || 10,
+      dailyLossLimitPct: parseFloat(dailyLossLimitPct) || 5,
+      maxDrawdownPct: parseFloat(maxDrawdownPct) || 10,
+      minTradingDays: parseInt(minTradingDays, 10) || 4,
+    };
+    if (editingId) {
+      await apiFetch(`/api/prop-firms/${editingId}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+    } else {
+      await apiFetch('/api/prop-firms', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    }
+    setEditingId(null);
     setShowAdd(false);
     await loadPropFirms();
+  };
+
+  const handleEdit = (pf: PropFirmEvaluated) => {
+    setEditingId(pf.id);
+    setFirmName(pf.firm_name);
+    setAccountLabel(pf.account_label);
+    setPhase(pf.phase);
+    setAccountSize(String(pf.account_size));
+    setProfitTargetPct(String(pf.profit_target_pct));
+    setDailyLossLimitPct(String(pf.daily_loss_limit_pct));
+    setMaxDrawdownPct(String(pf.max_drawdown_pct));
+    setMinTradingDays(String(pf.min_trading_days));
+    setShowAdd(true);
   };
 
   const handleDelete = async (id: string) => {
@@ -143,7 +166,10 @@ export const KilajoPropGuard: React.FC = () => {
           <h2 className="font-title text-title-lg text-light-on-surface">Configured Prop Firm Accounts ({propFirms.length})</h2>
           <button
             type="button"
-            onClick={() => setShowAdd((p) => !p)}
+            onClick={() => {
+              setEditingId(null);
+              setShowAdd((p) => !p);
+            }}
             className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm"
           >
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">{showAdd ? 'close' : 'add'}</span>
@@ -221,13 +247,22 @@ export const KilajoPropGuard: React.FC = () => {
                       </span>
                     </td>
                     <td className="px-gutter-lg py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => void handleDelete(pf.id)}
-                        className="text-light-error hover:underline font-label text-[12px]"
-                      >
-                        Remove
-                      </button>
+                      <div className="inline-flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => handleEdit(pf)}
+                          className="text-light-primary hover:underline font-label text-[12px]"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDelete(pf.id)}
+                          className="text-light-error hover:underline font-label text-[12px]"
+                        >
+                          Remove
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))

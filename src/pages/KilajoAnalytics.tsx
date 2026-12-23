@@ -55,10 +55,15 @@ export const KilajoAnalytics: React.FC = () => {
   const byDirection = data?.byDirection || [];
   const byDay = data?.byDayOfWeek || [];
   const byHour = data?.byHour || [];
+  const byMonth = data?.byMonth || [];
+  const byDate = data?.byDate || [];
+  const byHoldingBucket = data?.byHoldingBucket || [];
+  const byMindset = data?.byMindset || [];
   const bySetup = data?.bySetup || [];
   const byTimeframe = data?.byTimeframe || [];
   const rDist = data?.rDistribution || [];
   const steps = data?.stepProgression || [];
+  const [wrHover, setWrHover] = useState<{ x: number; y: number; step: number; wr: number; date: string; symbol: string } | null>(null);
 
   // Build SVG coordinates for Equity or Drawdown curve
   const chartGeom = (() => {
@@ -560,6 +565,273 @@ export const KilajoAnalytics: React.FC = () => {
               })}
             </div>
           )}
+        </article>
+      </div>
+
+      {/* Risk-Adjusted & Behavioral Ratios Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-md">
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-between gap-2">
+          <div>
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">SHARPE / SORTINO</span>
+            <p className="font-mono text-mono-lg font-bold text-light-on-surface tabular-nums mt-0.5">
+              {s?.sharpeRatio ?? 0} <span className="text-[13px] font-medium text-light-on-surface-variant">/ {s?.sortinoRatio ?? 0}</span>
+            </p>
+            <span className="font-body text-[11px] text-light-on-surface-variant">Risk-adjusted trade return</span>
+          </div>
+          <span className="w-10 h-10 rounded-full bg-[#E6F0FF] text-[#1D6FF2] flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">speed</span>
+          </span>
+        </article>
+
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-between gap-2">
+          <div>
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">RECOVERY / CALMAR</span>
+            <p className="font-mono text-mono-lg font-bold text-success tabular-nums mt-0.5">
+              {s?.recoveryFactor ?? 0}x <span className="text-[13px] font-medium text-light-on-surface-variant">/ {s?.calmarRatio ?? 0}</span>
+            </p>
+            <span className="font-body text-[11px] text-light-on-surface-variant">Net P&amp;L vs Max Drawdown</span>
+          </div>
+          <span className="w-10 h-10 rounded-full bg-success-container text-success flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">shield</span>
+          </span>
+        </article>
+
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-between gap-2">
+          <div>
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">WIN vs LOSS HOLD TIME</span>
+            <p className="font-mono text-mono-md font-bold text-light-on-surface tabular-nums mt-0.5">
+              <span className="text-success">{s?.avgWinHoldingMinutes ?? 0}m</span> / <span className="text-light-error">{s?.avgLossHoldingMinutes ?? 0}m</span>
+            </p>
+            <span className="font-body text-[11px] text-light-on-surface-variant">
+              {(s?.avgWinHoldingMinutes ?? 0) >= (s?.avgLossHoldingMinutes ?? 0)
+                ? 'Letting winners run longer'
+                : 'Cutting winners faster than losers'}
+            </span>
+          </div>
+          <span className="w-10 h-10 rounded-full bg-light-secondary-container text-light-secondary flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">schedule</span>
+          </span>
+        </article>
+
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-between gap-2">
+          <div>
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">CURRENT STREAK</span>
+            <p className="font-mono text-mono-lg font-bold tabular-nums mt-0.5">
+              {(s?.currentWinStreak ?? 0) > 0 ? (
+                <span className="text-success">{s?.currentWinStreak}W Streak</span>
+              ) : (s?.currentLossStreak ?? 0) > 0 ? (
+                <span className="text-light-error">{s?.currentLossStreak}L Streak</span>
+              ) : (
+                <span className="text-light-on-surface-variant">Neutral</span>
+              )}
+            </p>
+            <span className="font-body text-[11px] text-light-on-surface-variant">
+              Comm ${s?.totalCommission ?? 0} • Swap ${s?.totalSwap ?? 0}
+            </span>
+          </div>
+          <span className="w-10 h-10 rounded-full bg-warning-container text-warning flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">bolt</span>
+          </span>
+        </article>
+      </div>
+
+      {/* Daily Net P&L & Monthly Performance Charts */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg">
+        <article className="lg:col-span-7 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-gutter-md">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="font-title text-title-md text-light-on-surface">Daily Net P&amp;L (Last {byDate.length} Active Days)</h2>
+              <p className="font-body text-[12px] text-light-on-surface-variant">Winning vs losing trading days</p>
+            </div>
+          </div>
+          {byDate.length === 0 ? (
+            <p className="font-body text-body-sm text-light-on-surface-variant">No daily data yet.</p>
+          ) : (
+            (() => {
+              const maxAbsDay = Math.max(1, ...byDate.map((d) => Math.abs(d.netPnl)));
+              return (
+                <div className="flex items-end gap-1.5 h-44 pt-4 overflow-x-auto pb-1">
+                  {byDate.map((d) => {
+                    const barH = Math.max(8, Math.round((Math.abs(d.netPnl) / maxAbsDay) * 116));
+                    return (
+                      <div
+                        key={d.key}
+                        className="flex-1 min-w-[26px] flex flex-col items-center justify-end gap-1 group relative"
+                        title={`${d.key}: ${d.netPnl >= 0 ? '+' : '-'}$${Math.abs(d.netPnl).toFixed(2)} (${d.trades} trades, ${d.winRate}% WR)`}
+                      >
+                        <span className={`font-mono text-[9px] font-semibold ${d.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
+                          {d.netPnl >= 0 ? '+' : '-'}${Math.abs(d.netPnl).toFixed(0)}
+                        </span>
+                        <div
+                          style={{ height: `${barH}px` }}
+                          className={`w-full max-w-[26px] rounded-t-md transition-opacity group-hover:opacity-80 ${
+                            d.netPnl >= 0 ? 'bg-success' : 'bg-light-error'
+                          }`}
+                        />
+                        <span className="font-mono text-[9px] text-light-on-surface-variant">{d.key.slice(5)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()
+          )}
+        </article>
+
+        <article className="lg:col-span-5 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-gutter-md">
+          <div>
+            <h2 className="font-title text-title-md text-light-on-surface">Monthly Performance</h2>
+            <p className="font-body text-[12px] text-light-on-surface-variant">Net P&amp;L, trades, and win rate per month</p>
+          </div>
+          {byMonth.length === 0 ? (
+            <p className="font-body text-body-sm text-light-on-surface-variant">No monthly data yet.</p>
+          ) : (
+            (() => {
+              const maxAbsMon = Math.max(1, ...byMonth.map((m) => Math.abs(m.netPnl)));
+              return (
+                <div className="flex flex-col gap-2.5">
+                  {byMonth.map((m) => {
+                    const wPct = Math.max(6, Math.round((Math.abs(m.netPnl) / maxAbsMon) * 100));
+                    return (
+                      <div key={m.key} className="flex flex-col gap-1">
+                        <div className="flex items-center justify-between text-[12px]">
+                          <span className="font-mono font-semibold text-light-on-surface">
+                            {m.key} <span className="font-body font-normal text-light-on-surface-variant">({m.trades} trades • {m.winRate}% WR)</span>
+                          </span>
+                          <span className={`font-mono font-bold ${m.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
+                            {m.netPnl >= 0 ? '+' : '-'}${Math.abs(m.netPnl).toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="w-full h-2.5 rounded-full bg-light-surface-container overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${m.netPnl >= 0 ? 'bg-light-primary' : 'bg-light-error'}`}
+                            style={{ width: `${wPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()
+          )}
+        </article>
+      </div>
+
+      {/* Running Win Rate Curve + Holding Duration & Mindset */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg">
+        <article className="lg:col-span-6 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-gutter-md">
+          <div>
+            <h2 className="font-title text-title-md text-light-on-surface">Running Win Rate Progression</h2>
+            <p className="font-body text-[12px] text-light-on-surface-variant">Hover curve to inspect win rate at each trade step</p>
+          </div>
+          {steps.length < 2 ? (
+            <div className="h-44 rounded-xl bg-light-surface-container-low flex items-center justify-center font-body text-body-sm text-light-on-surface-variant">
+              Need at least 2 closed trades to plot win rate progression.
+            </div>
+          ) : (
+            (() => {
+              const wrPts = steps.map((st, idx) => ({
+                x: 42 + (idx / (steps.length - 1)) * 566,
+                y: 145 - (st.runningWinRate / 100) * 120,
+                st,
+              }));
+              const wrPoly = wrPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+              return (
+                <div className="relative w-full">
+                  <svg
+                    viewBox="0 0 620 165"
+                    className="w-full h-44 cursor-crosshair select-none"
+                    onMouseMove={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      if (!rect.width) return;
+                      const rawX = ((e.clientX - rect.left) / rect.width) * 620;
+                      const clampedX = Math.max(42, Math.min(608, rawX));
+                      const idx = Math.round(((clampedX - 42) / 566) * (wrPts.length - 1));
+                      const pt = wrPts[Math.min(wrPts.length - 1, Math.max(0, idx))];
+                      setWrHover({
+                        x: pt.x,
+                        y: pt.y,
+                        step: pt.st.step,
+                        wr: pt.st.runningWinRate,
+                        date: pt.st.date,
+                        symbol: pt.st.symbol,
+                      });
+                    }}
+                    onMouseLeave={() => setWrHover(null)}
+                  >
+                    <defs>
+                      <linearGradient id="wrFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#006D30" stopOpacity="0.22" />
+                        <stop offset="100%" stopColor="#006D30" stopOpacity="0" />
+                      </linearGradient>
+                    </defs>
+                    {[
+                      { y: 25, label: '100%' },
+                      { y: 85, label: '50%' },
+                      { y: 145, label: '0%' },
+                    ].map((g) => (
+                      <g key={g.label}>
+                        <text x="4" y={g.y + 4} fill="#64748B" fontSize="10" fontFamily="Red Hat Mono, monospace">
+                          {g.label}
+                        </text>
+                        <line x1="42" y1={g.y} x2="608" y2={g.y} stroke="#DCE7F7" strokeOpacity="0.7" strokeDasharray="4 4" />
+                      </g>
+                    ))}
+                    <polygon fill="url(#wrFill)" points={`${wrPoly} 608,145 42,145`} />
+                    <polyline fill="none" stroke="#006D30" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" points={wrPoly} />
+                    {wrHover && (
+                      <g pointerEvents="none">
+                        <line x1={wrHover.x} y1="20" x2={wrHover.x} y2="145" stroke="#94A3B8" strokeWidth="1" strokeDasharray="3 3" />
+                        <circle cx={wrHover.x} cy={wrHover.y} r="8" fill="#006D30" fillOpacity="0.18" />
+                        <circle cx={wrHover.x} cy={wrHover.y} r="4" fill="#006D30" stroke="#FFFFFF" strokeWidth="2" />
+                      </g>
+                    )}
+                  </svg>
+                  {wrHover && (
+                    <div
+                      className="pointer-events-none absolute z-10 px-2.5 py-1.5 rounded-xl bg-light-inverse-surface text-light-inverse-on-surface shadow-lg text-[11px] font-mono whitespace-nowrap"
+                      style={{
+                        left: `${Math.min(78, Math.max(12, (wrHover.x / 620) * 100))}%`,
+                        top: `${Math.max(4, (wrHover.y / 165) * 100 - 24)}%`,
+                        transform: 'translate(-50%, -100%)',
+                      }}
+                    >
+                      <span className="font-bold">{wrHover.wr}% WR</span> • #{wrHover.step} {wrHover.symbol}
+                    </div>
+                  )}
+                </div>
+              );
+            })()
+          )}
+        </article>
+
+        <article className="lg:col-span-6 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-gutter-md">
+          <h2 className="font-title text-title-md text-light-on-surface">Holding Duration &amp; Mindset Breakdown</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1.5">
+              <span className="font-label text-[11px] text-light-on-surface-variant uppercase">By Hold Time</span>
+              {byHoldingBucket.map((hb) => (
+                <div key={hb.key} className="flex justify-between p-2 rounded-xl bg-light-surface-container-low text-[12px]">
+                  <span>{hb.key} ({hb.trades} • {hb.winRate}%)</span>
+                  <span className={`font-mono font-semibold ${hb.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
+                    {hb.netPnl >= 0 ? '+' : '-'}${Math.abs(hb.netPnl).toFixed(0)}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <span className="font-label text-[11px] text-light-on-surface-variant uppercase">By Mindset</span>
+              {byMindset.slice(0, 5).map((ms) => (
+                <div key={ms.key} className="flex justify-between p-2 rounded-xl bg-light-surface-container-low text-[12px]">
+                  <span className="truncate">{ms.key} ({ms.trades} • {ms.winRate}%)</span>
+                  <span className={`font-mono font-semibold ${ms.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
+                    {ms.netPnl >= 0 ? '+' : '-'}${Math.abs(ms.netPnl).toFixed(0)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
         </article>
       </div>
 

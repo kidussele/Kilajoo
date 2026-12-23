@@ -75,9 +75,15 @@ export interface AnalyticsResponse {
     expectancyDollar: number;
     avgR: number;
     avgHoldingMinutes: number;
+    avgWinHoldingMinutes?: number;
+    avgLossHoldingMinutes?: number;
     bestTrade?: number;
     worstTrade?: number;
     sqn?: number;
+    sharpeRatio?: number;
+    sortinoRatio?: number;
+    recoveryFactor?: number;
+    calmarRatio?: number;
     maxDrawdownAmt: number;
     maxDrawdownPct: number;
     currentLossStreak: number;
@@ -94,6 +100,9 @@ export interface AnalyticsResponse {
   byDayOfWeek: Array<{ key: string; trades: number; wins: number; netPnl: number; winRate: number; expectancyR: number }>;
   byHour?: Array<{ key: string; trades: number; wins: number; netPnl: number; winRate: number; expectancyR: number }>;
   byMonth?: Array<{ key: string; trades: number; wins: number; netPnl: number; winRate: number; expectancyR: number }>;
+  byDate?: Array<{ key: string; trades: number; wins: number; netPnl: number; winRate: number; expectancyR: number }>;
+  byHoldingBucket?: Array<{ key: string; trades: number; wins: number; netPnl: number; winRate: number; expectancyR: number }>;
+  byMindset?: Array<{ key: string; trades: number; wins: number; netPnl: number; winRate: number; expectancyR: number }>;
   rDistribution?: Array<{ key: string; count: number }>;
   stepProgression?: Array<{
     step: number;
