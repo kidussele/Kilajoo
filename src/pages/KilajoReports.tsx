@@ -3,13 +3,15 @@ import { WorkspaceShell } from '../components/WorkspaceShell';
 import { useTrading } from '../context/TradingContext';
 
 export const KilajoReports: React.FC = () => {
-  const { analytics, userId } = useTrading();
+  const { analytics, userId, selectedAccountId } = useTrading();
   const s = analytics?.summary;
   const pairs = analytics?.byPair || [];
   const setups = analytics?.bySetup || [];
 
   const handleExportCsv = async () => {
-    const res = await fetch('/api/reports/export', { headers: { 'X-User-Id': userId } });
+    const res = await fetch(`/api/reports/export?accountId=${encodeURIComponent(selectedAccountId)}`, {
+      headers: { 'X-User-Id': userId },
+    });
     if (!res.ok) return;
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);

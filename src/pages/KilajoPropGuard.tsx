@@ -31,7 +31,7 @@ interface PropFirmEvaluated {
 }
 
 export const KilajoPropGuard: React.FC = () => {
-  const { apiFetch, accounts } = useTrading();
+  const { apiFetch, accounts, selectedAccountId } = useTrading();
   const [propFirms, setPropFirms] = useState<PropFirmEvaluated[]>([]);
   const [showAdd, setShowAdd] = useState(false);
   const [firmName, setFirmName] = useState('FTMO');
@@ -46,12 +46,14 @@ export const KilajoPropGuard: React.FC = () => {
 
   const loadPropFirms = useCallback(async () => {
     try {
-      const res = await apiFetch<{ propFirms: PropFirmEvaluated[] }>('/api/prop-firms');
+      const res = await apiFetch<{ propFirms: PropFirmEvaluated[] }>(
+        `/api/prop-firms?accountId=${encodeURIComponent(selectedAccountId)}`
+      );
       setPropFirms(res.propFirms);
     } catch {
       // offline
     }
-  }, [apiFetch]);
+  }, [apiFetch, selectedAccountId]);
 
   useEffect(() => {
     void loadPropFirms();

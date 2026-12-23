@@ -84,6 +84,8 @@ export async function processMt5Event(db, account, payload) {
   for (const pos of positions) {
     if (!pos?.positionId) continue;
     const dir = String(pos.direction || 'LONG').toUpperCase() === 'SHORT' ? 'SHORT' : 'LONG';
+    const posSl = pos.sl != null && Number(pos.sl) > 0 ? Number(pos.sl) : null;
+    const posTp = pos.tp != null && Number(pos.tp) > 0 ? Number(pos.tp) : null;
     await db.run(
       `INSERT INTO positions (account_id, position_id, symbol, direction, volume_open, open_price, sl, tp, status, opened_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -99,8 +101,8 @@ export async function processMt5Event(db, account, payload) {
         dir,
         Number(pos.volume || 0),
         Number(pos.openPrice || 0),
-        pos.sl != null ? Number(pos.sl) : null,
-        pos.tp != null ? Number(pos.tp) : null,
+        posSl,
+        posTp,
         String(pos.status || 'open'),
         pos.openedAt || now,
       ]
@@ -114,8 +116,8 @@ export async function processMt5Event(db, account, payload) {
 
     if (!existingTrade) {
       const plannedR =
-        pos.sl != null && pos.tp != null
-          ? calculateRMultiple(dir, Number(pos.openPrice || 0), Number(pos.tp), Number(pos.sl))
+        posSl != null && posTp != null
+          ? calculateRMultiple(dir, Number(pos.openPrice || 0), posTp, posSl)
           : 0;
       await db.run(
         `INSERT INTO trades (
@@ -132,8 +134,8 @@ export async function processMt5Event(db, account, payload) {
           inferSession(pos.openedAt || now),
           Number(pos.volume || 0),
           Number(pos.openPrice || 0),
-          pos.sl != null ? Number(pos.sl) : null,
-          pos.tp != null ? Number(pos.tp) : null,
+          posSl,
+          posTp,
           plannedR,
           String(pos.status || 'open'),
           pos.openedAt || now,
@@ -142,8 +144,8 @@ export async function processMt5Event(db, account, payload) {
         ]
       );
     } else {
-      const nextSl = pos.sl != null ? Number(pos.sl) : existingTrade.stop_loss;
-      const nextTp = pos.tp != null ? Number(pos.tp) : existingTrade.take_profit;
+      const nextSl = posSl != null ? posSl : existingTrade.stop_loss;
+      const nextTp = posTp != null ? posTp : existingTrade.take_profit;
       const nextR =
         existingTrade.exit_price != null && nextSl != null
           ? calculateRMultiple(existingTrade.direction, existingTrade.entry_price, existingTrade.exit_price, nextSl)

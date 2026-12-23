@@ -15,6 +15,8 @@ export const KilajoRisk: React.FC = () => {
   const { apiFetch, analytics, trades } = useTrading();
   const [balance, setBalance] = useState(100000);
   const [riskPct, setRiskPct] = useState(0.5);
+  const [direction, setDirection] = useState<'LONG' | 'SHORT'>('LONG');
+  const [pipMultiplier, setPipMultiplier] = useState(10000);
   const [entryPrice, setEntryPrice] = useState(1.085);
   const [stopLoss, setStopLoss] = useState(1.0835);
   const [takeProfit, setTakeProfit] = useState(1.0895);
@@ -40,9 +42,12 @@ export const KilajoRisk: React.FC = () => {
       .catch(() => {});
   }, [apiFetch]);
 
-  const slPips = Math.max(0.1, Math.abs(entryPrice - stopLoss) * 10000);
-  const tpPips = Math.abs(takeProfit - entryPrice) * 10000;
-  const rrRatio = slPips > 0 ? tpPips / slPips : 0;
+  const slDiff = direction === 'LONG' ? entryPrice - stopLoss : stopLoss - entryPrice;
+  const tpDiff = direction === 'LONG' ? takeProfit - entryPrice : entryPrice - takeProfit;
+  const slPips = Math.max(0.1, Math.abs(entryPrice - stopLoss) * pipMultiplier);
+  const tpPips = Math.max(0, tpDiff * pipMultiplier);
+  const rrValid = slDiff > 0 && tpDiff > 0;
+  const rrRatio = slDiff > 0 ? tpDiff / slDiff : 0;
   const riskAmount = Math.max(0, balance) * (Math.max(0, riskPct) / 100);
   const recommendedLots = riskAmount / (slPips * Math.max(0.1, pipValuePerLot));
 
@@ -107,6 +112,22 @@ export const KilajoRisk: React.FC = () => {
           <h2 className="font-title text-title-lg text-light-on-surface">Position Size, SL/TP &amp; R:R Calculator</h2>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-sm">
             <label className="flex flex-col gap-1">
+              <span className="font-label text-label-sm text-light-on-surface-variant">Direction</span>
+              <select value={direction} onChange={(e) => setDirection(e.target.value as 'LONG' | 'SHORT')} className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-label">
+                <option value="LONG">LONG (Buy)</option>
+                <option value="SHORT">SHORT (Sell)</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 sm:col-span-2">
+              <span className="font-label text-label-sm text-light-on-surface-variant">Instrument Scale</span>
+              <select value={pipMultiplier} onChange={(e) => setPipMultiplier(Number(e.target.value))} className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-label">
+                <option value={10000}>Forex Standard (0.0001 pip)</option>
+                <option value={100}>JPY Pairs (0.01 pip)</option>
+                <option value={10}>Gold / XAUUSD (0.1 pip)</option>
+                <option value={1}>Indices (1.0 point)</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
               <span className="font-label text-label-sm text-light-on-surface-variant">Balance ($)</span>
               <input type="number" value={balance} onChange={(e) => setBalance(parseFloat(e.target.value) || 0)} className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-mono" />
             </label>
@@ -143,7 +164,10 @@ export const KilajoRisk: React.FC = () => {
             </div>
             <div>
               <span className="font-label text-[11px] text-light-on-surface-variant">Reward : Risk</span>
-              <p className="font-mono text-title-md text-light-primary">{rrRatio.toFixed(2)} : 1</p>
+              <p className={`font-mono text-title-md ${rrValid ? 'text-light-primary' : 'text-light-error'}`}>
+                {rrValid ? `${rrRatio.toFixed(2)} : 1` : 'Invalid SL/TP'}
+              </p>
+              <span className="font-body text-[10px] text-light-on-surface-variant">{tpPips.toFixed(1)} pips target</span>
             </div>
             <div>
               <span className="font-label text-[11px] text-light-on-surface-variant">Lot Size</span>

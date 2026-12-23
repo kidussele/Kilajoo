@@ -96,7 +96,9 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     setTimeout(() => setSyncing(false), 500);
   };
 
-  const totalEquity = accounts.reduce((sum, a) => sum + Number(a.current_equity || 0), 0);
+  const visibleAccounts =
+    selectedAccountId === 'ALL' ? accounts : accounts.filter((a) => a.id === selectedAccountId);
+  const totalEquity = visibleAccounts.reduce((sum, a) => sum + Number(a.current_equity || 0), 0);
   const activeAccount = accounts.find((a) => a.id === selectedAccountId) || accounts[0] || null;
 
   const renderSidebarBody = (isCompact: boolean, onNavigate?: () => void) => (

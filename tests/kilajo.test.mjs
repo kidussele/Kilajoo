@@ -233,6 +233,61 @@ test('Full KILAJO workflow: MT5 EA sync, partial close aggregation, idempotency,
       body: oldTokenHb.rawBody,
     });
     assert.equal(oldTokenRes.status, 401);
+
+    // 10. Separated accounts isolation & R:R calculation accuracy
+    const regAcc2 = await fetch(`${app.baseUrl}/api/accounts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'user_a' },
+      body: JSON.stringify({
+        label: 'Personal 10K',
+        brokerName: 'ICMarkets',
+        serverName: 'ICMarkets-Live',
+        accountNumber: '998877',
+        accountType: 'Personal',
+        initialBalance: 10000,
+      }),
+    });
+    assert.equal(regAcc2.status, 201);
+    const { account: acc2 } = await regAcc2.json();
+
+    // Log a manual trade on Account 2 with Entry=1.0840, Exit=1.0880, SL=1.0820 -> exact 2.00R
+    // Even if stale rMultiple=9.99 is passed, server computes exact 2.00R from Entry/Exit/SL
+    const acc2Trade = await fetch(`${app.baseUrl}/api/trades`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'user_a' },
+      body: JSON.stringify({
+        accountId: acc2.id,
+        symbol: 'EUR/USD',
+        direction: 'LONG',
+        entryPrice: 1.084,
+        exitPrice: 1.088,
+        stopLoss: 1.082,
+        netPnl: 400,
+        rMultiple: 9.99,
+      }),
+    });
+    assert.equal(acc2Trade.status, 201);
+    const { trade: createdAcc2Trade } = await acc2Trade.json();
+    assert.equal(createdAcc2Trade.r_multiple, 2);
+
+    // Analytics filtered to Account 2 must ONLY include Account 2's startingBalance (10000) & trade (400)
+    const anaAcc2Res = await fetch(`${app.baseUrl}/api/analytics?accountId=${acc2.id}`, {
+      headers: { 'X-User-Id': 'user_a' },
+    });
+    const anaAcc2 = await anaAcc2Res.json();
+    assert.equal(anaAcc2.summary.startingBalance, 10000);
+    assert.equal(anaAcc2.summary.totalTrades, 1);
+    assert.equal(anaAcc2.summary.netPnl, 400);
+    assert.equal(anaAcc2.summary.returnPct, 4);
+
+    // Analytics filtered to Account 1 must still only include Account 1's startingBalance (100000) & 2 trades
+    const anaAcc1Res = await fetch(`${app.baseUrl}/api/analytics?accountId=${account.id}`, {
+      headers: { 'X-User-Id': 'user_a' },
+    });
+    const anaAcc1 = await anaAcc1Res.json();
+    assert.equal(anaAcc1.summary.startingBalance, 100000);
+    assert.equal(anaAcc1.summary.totalTrades, 2);
+    assert.equal(anaAcc1.summary.netPnl, 986);
   } finally {
     await app.close();
   }

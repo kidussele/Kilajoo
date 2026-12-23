@@ -145,7 +145,21 @@ export const TradingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const [apiOnline, setApiOnline] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [selectedAccountId, setSelectedAccountId] = useState('ALL');
+  const [selectedAccountId, setSelectedAccountIdState] = useState<string>(() => {
+    try {
+      return localStorage.getItem('kilajo_selected_account') || 'ALL';
+    } catch {
+      return 'ALL';
+    }
+  });
+  const setSelectedAccountId = (id: string) => {
+    setSelectedAccountIdState(id);
+    try {
+      localStorage.setItem('kilajo_selected_account', id);
+    } catch {
+      // ignore
+    }
+  };
   const [accounts, setAccounts] = useState<ApiAccount[]>([]);
   const [trades, setTrades] = useState<ApiTrade[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(EMPTY_ANALYTICS);

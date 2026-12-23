@@ -4,12 +4,14 @@ import { WorkspaceShell } from '../components/WorkspaceShell';
 import { useTrading } from '../context/TradingContext';
 
 export const KilajoDashboard: React.FC = () => {
-  const { accounts, trades, analytics, apiOnline, seedDemo, clearDemo } = useTrading();
+  const { accounts, trades, analytics, apiOnline, seedDemo, clearDemo, selectedAccountId } = useTrading();
   const [dateRange, setDateRange] = useState<'ALL' | '7D' | '30D' | '90D'>('ALL');
   const [busyDemo, setBusyDemo] = useState(false);
 
   const summary = analytics?.summary;
-  const hasDemo = trades.some((t) => t.is_demo === 1) || accounts.some((a) => a.is_demo === 1);
+  const visibleAccounts =
+    selectedAccountId === 'ALL' ? accounts : accounts.filter((a) => a.id === selectedAccountId);
+  const hasDemo = trades.some((t) => t.is_demo === 1) || visibleAccounts.some((a) => a.is_demo === 1);
 
   const recentTrades = useMemo(() => {
     const now = Date.now();
@@ -30,8 +32,8 @@ export const KilajoDashboard: React.FC = () => {
       .slice(0, 6);
   }, [trades, dateRange]);
 
-  const totalBalance = accounts.reduce((s, a) => s + Number(a.current_balance || 0), 0);
-  const totalEquity = accounts.reduce((s, a) => s + Number(a.current_equity || 0), 0);
+  const totalBalance = visibleAccounts.reduce((s, a) => s + Number(a.current_balance || 0), 0);
+  const totalEquity = visibleAccounts.reduce((s, a) => s + Number(a.current_equity || 0), 0);
 
   const curvePoints = useMemo(() => {
     const pts = analytics?.equityCurve || [];
@@ -219,13 +221,13 @@ export const KilajoDashboard: React.FC = () => {
               + Manage
             </Link>
           </div>
-          {accounts.length === 0 ? (
+          {visibleAccounts.length === 0 ? (
             <p className="font-body text-body-sm text-light-on-surface-variant">
               No MT5 accounts linked yet.
             </p>
           ) : (
             <div className="flex flex-col gap-gutter-sm">
-              {accounts.map((acc) => (
+              {visibleAccounts.map((acc) => (
                 <div
                   key={acc.id}
                   className="p-gutter-sm rounded-xl bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between gap-2"

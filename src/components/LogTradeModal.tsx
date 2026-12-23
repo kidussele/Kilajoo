@@ -14,7 +14,7 @@ export const LogTradeModal: React.FC<LogTradeModalProps> = ({
   onSaved,
   initialTrade = null,
 }) => {
-  const { apiFetch, accounts } = useTrading();
+  const { apiFetch, accounts, selectedAccountId } = useTrading();
   const [symbol, setSymbol] = useState('EUR/USD');
   const [direction, setDirection] = useState<'LONG' | 'SHORT'>('LONG');
   const [session, setSession] = useState<'London' | 'New York' | 'Tokyo'>('London');
@@ -79,9 +79,29 @@ export const LogTradeModal: React.FC<LogTradeModalProps> = ({
       setNotes('');
       setScreenshotBefore('');
       setScreenshotAfter('');
-      setAccountId(accounts[0]?.id || '');
+      setAccountId(
+        selectedAccountId && selectedAccountId !== 'ALL'
+          ? selectedAccountId
+          : accounts[0]?.id || ''
+      );
     }
-  }, [open, initialTrade, accounts]);
+  }, [open, initialTrade, accounts, selectedAccountId]);
+
+  // Auto-calculate R-Multiple whenever entry, exit/TP, stopLoss, or direction changes
+  useEffect(() => {
+    const entryNum = parseFloat(entryPrice);
+    const slNum = parseFloat(stopLoss);
+    const exitNum = parseFloat(exitPrice);
+    const tpNum = parseFloat(takeProfit);
+    const target = Number.isFinite(exitNum) ? exitNum : Number.isFinite(tpNum) ? tpNum : NaN;
+    if (Number.isFinite(entryNum) && Number.isFinite(slNum) && slNum > 0 && Number.isFinite(target)) {
+      const risk = Math.abs(entryNum - slNum);
+      if (risk > 0) {
+        const reward = direction === 'SHORT' ? entryNum - target : target - entryNum;
+        setRMultiple((reward / risk).toFixed(2));
+      }
+    }
+  }, [entryPrice, exitPrice, stopLoss, takeProfit, direction]);
 
   useEffect(() => {
     if (!open) return;
@@ -324,6 +344,21 @@ export const LogTradeModal: React.FC<LogTradeModalProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
             <label className="flex flex-col gap-1">
+              <span className="font-label text-label-sm text-light-on-surface-variant">Trading Account</span>
+              <select
+                value={accountId}
+                onChange={(e) => setAccountId(e.target.value)}
+                className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-body text-body-sm text-light-on-surface"
+              >
+                <option value="">Unassigned / Personal</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.label} (#{a.account_number})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
               <span className="font-label text-label-sm text-light-on-surface-variant">ICT / SMC Setup</span>
               <input
                 type="text"
@@ -333,7 +368,7 @@ export const LogTradeModal: React.FC<LogTradeModalProps> = ({
                 className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-body text-body-sm text-light-on-surface"
               />
             </label>
-            <label className="flex flex-col gap-1">
+            <label className="flex flex-col gap-1 sm:col-span-2">
               <span className="font-label text-label-sm text-light-on-surface-variant">Mindset</span>
               <select
                 value={mindset}

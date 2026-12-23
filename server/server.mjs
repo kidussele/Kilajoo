@@ -398,18 +398,20 @@ export async function handleApiRequest(req, res, db, rateLimit) {
       const dir = String(direction).toUpperCase() === 'SHORT' ? 'SHORT' : 'LONG';
       const entryNum = Number(entryPrice);
       const exitNum = exitPrice != null && exitPrice !== '' ? Number(exitPrice) : null;
-      const slNum = stopLoss != null && stopLoss !== '' ? Number(stopLoss) : null;
-      const tpNum = takeProfit != null && takeProfit !== '' ? Number(takeProfit) : null;
+      const slNum = stopLoss != null && stopLoss !== '' && Number(stopLoss) > 0 ? Number(stopLoss) : null;
+      const tpNum = takeProfit != null && takeProfit !== '' && Number(takeProfit) > 0 ? Number(takeProfit) : null;
       const commNum = Number(commission || 0);
       const swapNum = Number(swap || 0);
       const netNum = Number(netPnl || 0);
       const grossNum = Number((netNum - commNum - swapNum).toFixed(2));
       const pips = exitNum != null ? calculatePips(symbol, dir, entryNum, exitNum) : 0;
       const calcR =
-        rMultiple != null && rMultiple !== ''
-          ? Number(rMultiple)
-          : exitNum != null && slNum != null
+        exitNum != null && slNum != null
           ? calculateRMultiple(dir, entryNum, exitNum, slNum)
+          : exitNum == null && slNum != null && tpNum != null
+          ? calculateRMultiple(dir, entryNum, tpNum, slNum)
+          : rMultiple != null && rMultiple !== ''
+          ? Number(rMultiple)
           : 0;
 
       const now = new Date().toISOString();
@@ -505,8 +507,16 @@ export async function handleApiRequest(req, res, db, rateLimit) {
 
         const dir = String(direction).toUpperCase() === 'SHORT' ? 'SHORT' : 'LONG';
         const entryNum = Number(entryPrice);
-        const exitNum = exitPrice != null ? Number(exitPrice) : null;
+        const exitNum = exitPrice != null && exitPrice !== '' ? Number(exitPrice) : null;
+        const slNum = stopLoss != null && stopLoss !== '' && Number(stopLoss) > 0 ? Number(stopLoss) : null;
+        const tpNum = takeProfit != null && takeProfit !== '' && Number(takeProfit) > 0 ? Number(takeProfit) : null;
         const pips = exitNum != null ? calculatePips(symbol, dir, entryNum, exitNum) : existing.pips;
+        const computedR =
+          exitNum != null && slNum != null
+            ? calculateRMultiple(dir, entryNum, exitNum, slNum)
+            : exitNum == null && slNum != null && tpNum != null
+            ? calculateRMultiple(dir, entryNum, tpNum, slNum)
+            : Number(rMultiple);
         const now = new Date().toISOString();
 
         await db.run(
@@ -525,12 +535,12 @@ export async function handleApiRequest(req, res, db, rateLimit) {
             Number(volume),
             entryNum,
             exitNum,
-            stopLoss != null ? Number(stopLoss) : null,
-            takeProfit != null ? Number(takeProfit) : null,
+            slNum,
+            tpNum,
             Number(commission),
             Number(swap),
             Number(netPnl),
-            Number(rMultiple),
+            computedR,
             pips,
             String(setupName),
             String(mindset),
@@ -582,7 +592,13 @@ export async function handleApiRequest(req, res, db, rateLimit) {
         params.push(to);
       }
       const trades = await db.all(sql, params);
-      const accounts = await db.all('SELECT * FROM trading_accounts WHERE user_id = ?', [userId]);
+      let accSql = 'SELECT * FROM trading_accounts WHERE user_id = ?';
+      const accParams = [userId];
+      if (accountIdFilter && accountIdFilter !== 'ALL') {
+        accSql += ' AND id = ?';
+        accParams.push(accountIdFilter);
+      }
+      const accounts = await db.all(accSql, accParams);
       const startingBalance =
         accounts.length > 0
           ? accounts.reduce((s, a) => s + Number(a.initial_balance || 0), 0) || 100000
@@ -595,10 +611,15 @@ export async function handleApiRequest(req, res, db, rateLimit) {
     // PROP FIRM CONFIGS & PROGRESS
     // =========================================================================
     if (method === 'GET' && pathname === '/api/prop-firms') {
-      const configs = await db.all(
-        'SELECT * FROM prop_firm_configs WHERE user_id = ? ORDER BY created_at DESC',
-        [userId]
-      );
+      const accountIdFilter = url.searchParams.get('accountId');
+      let cfgSql = 'SELECT * FROM prop_firm_configs WHERE user_id = ?';
+      const cfgParams = [userId];
+      if (accountIdFilter && accountIdFilter !== 'ALL') {
+        cfgSql += ' AND account_id = ?';
+        cfgParams.push(accountIdFilter);
+      }
+      cfgSql += ' ORDER BY created_at DESC';
+      const configs = await db.all(cfgSql, cfgParams);
       const trades = await db.all('SELECT * FROM trades WHERE user_id = ?', [userId]);
       const accounts = await db.all('SELECT * FROM trading_accounts WHERE user_id = ?', [userId]);
       const accMap = new Map(accounts.map((a) => [a.id, a]));
@@ -834,7 +855,15 @@ export async function handleApiRequest(req, res, db, rateLimit) {
     }
 
     if (method === 'GET' && pathname === '/api/reports/export') {
-      const trades = await db.all('SELECT * FROM trades WHERE user_id = ? ORDER BY opened_at DESC', [userId]);
+      const accountIdFilter = url.searchParams.get('accountId');
+      let expSql = 'SELECT * FROM trades WHERE user_id = ?';
+      const expParams = [userId];
+      if (accountIdFilter && accountIdFilter !== 'ALL') {
+        expSql += ' AND account_id = ?';
+        expParams.push(accountIdFilter);
+      }
+      expSql += ' ORDER BY opened_at DESC';
+      const trades = await db.all(expSql, expParams);
       const header = 'ID,Date,Symbol,Direction,Session,Timeframe,Volume,Entry,Exit,SL,TP,Commission,Swap,NetPnL,RMultiple,Pips,Setup,Mindset,Status\n';
       const rows = trades
         .map((t) =>
