@@ -168,7 +168,9 @@ string BuildAccountTelemetryPrefix()
 
 string BuildSingleDealPayload(ulong dealTicket)
 {
-   return BuildAccountTelemetryPrefix() + ",\"deals\":[" + FormatDealJson(dealTicket) + "]}";
+   return BuildAccountTelemetryPrefix() +
+          ",\"positions\":[" + BuildOpenPositionsList() + "]" +
+          ",\"deals\":[" + FormatDealJson(dealTicket) + "]}";
 }
 
 string FormatIsoTime(datetime ts)
@@ -219,17 +221,28 @@ string FormatDealJson(ulong ticket)
    long dtype = HistoryDealGetInteger(ticket, DEAL_TYPE);
    string dirStr = (dtype == DEAL_TYPE_BUY) ? "LONG" : "SHORT";
    datetime execTs = (datetime)HistoryDealGetInteger(ticket, DEAL_TIME);
+   ulong orderTicket = (ulong)HistoryDealGetInteger(ticket, DEAL_ORDER);
+
+   double sl = HistoryDealGetDouble(ticket, DEAL_SL);
+   double tp = HistoryDealGetDouble(ticket, DEAL_TP);
+   if((sl <= 0 || tp <= 0) && orderTicket > 0 && HistoryOrderSelect(orderTicket))
+   {
+      if(sl <= 0) sl = HistoryOrderGetDouble(orderTicket, ORDER_SL);
+      if(tp <= 0) tp = HistoryOrderGetDouble(orderTicket, ORDER_TP);
+   }
 
    return StringFormat(
-      "{\"dealTicket\":\"%I64u\",\"positionId\":\"%I64u\",\"orderTicket\":\"%I64u\",\"symbol\":\"%s\",\"direction\":\"%s\",\"entryType\":\"%s\",\"volume\":%.2f,\"price\":%.5f,\"commission\":%.2f,\"swap\":%.2f,\"profit\":%.2f,\"executedAt\":\"%s\"}",
+      "{\"dealTicket\":\"%I64u\",\"positionId\":\"%I64u\",\"orderTicket\":\"%I64u\",\"symbol\":\"%s\",\"direction\":\"%s\",\"entryType\":\"%s\",\"volume\":%.2f,\"price\":%.5f,\"sl\":%.5f,\"tp\":%.5f,\"commission\":%.2f,\"swap\":%.2f,\"profit\":%.2f,\"executedAt\":\"%s\"}",
       ticket,
       HistoryDealGetInteger(ticket, DEAL_POSITION_ID),
-      HistoryDealGetInteger(ticket, DEAL_ORDER),
+      orderTicket,
       HistoryDealGetString(ticket, DEAL_SYMBOL),
       dirStr,
       entryStr,
       HistoryDealGetDouble(ticket, DEAL_VOLUME),
       HistoryDealGetDouble(ticket, DEAL_PRICE),
+      sl,
+      tp,
       HistoryDealGetDouble(ticket, DEAL_COMMISSION),
       HistoryDealGetDouble(ticket, DEAL_SWAP),
       HistoryDealGetDouble(ticket, DEAL_PROFIT),

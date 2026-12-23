@@ -248,7 +248,7 @@ test('Full KILAJO workflow: MT5 EA sync, partial close aggregation, idempotency,
       }),
     });
     assert.equal(regAcc2.status, 201);
-    const { account: acc2 } = await regAcc2.json();
+    const { account: acc2, eaCredentials: acc2Creds } = await regAcc2.json();
 
     // Log a manual trade on Account 2 with Entry=1.0840, Exit=1.0880, SL=1.0820 -> exact 2.00R
     // Even if stale rMultiple=9.99 is passed, server computes exact 2.00R from Entry/Exit/SL
@@ -288,6 +288,30 @@ test('Full KILAJO workflow: MT5 EA sync, partial close aggregation, idempotency,
     assert.equal(anaAcc1.summary.startingBalance, 100000);
     assert.equal(anaAcc1.summary.totalTrades, 2);
     assert.equal(anaAcc1.summary.netPnl, 986);
+
+    // 11. MT5 historical deals carrying SL and TP directly (without open position entry) save SL/TP and compute R:R
+    const histDealWithSlTp = makeEaHeaders(acc2.id, acc2Creds.apiToken, acc2Creds.signingSecret, {
+      balance: 102086,
+      equity: 102086,
+      deals: [
+        { dealTicket: '7101', positionId: '56001', orderTicket: '8101', symbol: 'EURUSD', direction: 'LONG', entryType: 'IN', volume: 1.0, price: 1.085, sl: 1.084, tp: 1.088, commission: 0, swap: 0, profit: 0, executedAt: '2026-12-02T08:00:00Z' },
+        { dealTicket: '7102', positionId: '56001', orderTicket: '8102', symbol: 'EURUSD', direction: 'LONG', entryType: 'OUT', volume: 1.0, price: 1.088, sl: 1.084, tp: 1.088, commission: 0, swap: 0, profit: 600, executedAt: '2026-12-02T09:00:00Z' },
+      ],
+    });
+    const histRes = await fetch(`${app.baseUrl}/api/mt5/sync-history`, {
+      method: 'POST',
+      headers: histDealWithSlTp.headers,
+      body: histDealWithSlTp.rawBody,
+    });
+    assert.equal(histRes.status, 200);
+    const tradesAfterHist = await (await fetch(`${app.baseUrl}/api/trades?accountId=${acc2.id}`, {
+      headers: { 'X-User-Id': 'user_a' },
+    })).json();
+    const mt5HistTrade = tradesAfterHist.trades.find((t) => t.external_position_id === '56001');
+    assert.ok(mt5HistTrade);
+    assert.equal(mt5HistTrade.stop_loss, 1.084);
+    assert.equal(mt5HistTrade.take_profit, 1.088);
+    assert.equal(mt5HistTrade.r_multiple, 3);
   } finally {
     await app.close();
   }

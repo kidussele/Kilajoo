@@ -317,6 +317,31 @@ export async function handleApiRequest(req, res, db, rateLimit) {
       return sendJson(res, 200, { logs });
     }
 
+    const disconnectMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/disconnect$/);
+    if (method === 'POST' && disconnectMatch) {
+      const accId = disconnectMatch[1];
+      const acc = await db.get('SELECT id FROM trading_accounts WHERE id = ? AND user_id = ?', [accId, userId]);
+      if (!acc) return sendJson(res, 404, { error: 'Account not found' });
+      await db.run("UPDATE trading_accounts SET status = 'disconnected' WHERE id = ? AND user_id = ?", [accId, userId]);
+      await db.run('UPDATE mt5_credentials SET is_active = 0 WHERE account_id = ?', [accId]);
+      await logAudit(db, { userId, action: 'ACCOUNT_DISCONNECTED', resourceType: 'trading_account', resourceId: accId, ip });
+      return sendJson(res, 200, { ok: true });
+    }
+
+    const reconnectMatch = pathname.match(/^\/api\/accounts\/([^/]+)\/reconnect$/);
+    if (method === 'POST' && reconnectMatch) {
+      const accId = reconnectMatch[1];
+      const acc = await db.get('SELECT id FROM trading_accounts WHERE id = ? AND user_id = ?', [accId, userId]);
+      if (!acc) return sendJson(res, 404, { error: 'Account not found' });
+      await db.run("UPDATE trading_accounts SET status = 'pending_ea' WHERE id = ? AND user_id = ?", [accId, userId]);
+      await db.run(
+        'UPDATE mt5_credentials SET is_active = 1 WHERE id = (SELECT id FROM mt5_credentials WHERE account_id = ? ORDER BY created_at DESC LIMIT 1)',
+        [accId]
+      );
+      await logAudit(db, { userId, action: 'ACCOUNT_RECONNECTED', resourceType: 'trading_account', resourceId: accId, ip });
+      return sendJson(res, 200, { ok: true });
+    }
+
     const accDeleteMatch = pathname.match(/^\/api\/accounts\/([^/]+)$/);
     if (method === 'DELETE' && accDeleteMatch) {
       const accId = accDeleteMatch[1];
@@ -916,6 +941,11 @@ export function createKilajoApp(dbPath) {
 }
 
 if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, '/')}` || process.argv[1]?.endsWith('server.mjs')) {
+  try {
+    process.loadEnvFile?.();
+  } catch {
+    // .env optional
+  }
   const port = Number(process.env.PORT || 4000);
   const { server } = createKilajoApp();
   server.listen(port, () => {

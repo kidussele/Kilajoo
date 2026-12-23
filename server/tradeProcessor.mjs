@@ -257,8 +257,26 @@ export async function processMt5Event(db, account, payload) {
       [tradeId]
     );
 
-    const sl = existingPos?.sl ?? existingTrade?.stop_loss ?? null;
-    const tp = existingPos?.tp ?? existingTrade?.take_profit ?? null;
+    let dealSl = null;
+    let dealTp = null;
+    for (const d of posDeals) {
+      if (d.raw_json) {
+        try {
+          const parsed = JSON.parse(d.raw_json);
+          if (parsed.sl != null && Number(parsed.sl) > 0) dealSl = Number(parsed.sl);
+          if (parsed.tp != null && Number(parsed.tp) > 0) dealTp = Number(parsed.tp);
+        } catch {
+          // ignore invalid raw_json
+        }
+      }
+    }
+
+    const sl = existingPos?.sl && Number(existingPos.sl) > 0
+      ? Number(existingPos.sl)
+      : dealSl ?? (existingTrade?.stop_loss && Number(existingTrade.stop_loss) > 0 ? Number(existingTrade.stop_loss) : null);
+    const tp = existingPos?.tp && Number(existingPos.tp) > 0
+      ? Number(existingPos.tp)
+      : dealTp ?? (existingTrade?.take_profit && Number(existingTrade.take_profit) > 0 ? Number(existingTrade.take_profit) : null);
     const pips = weightedExit ? calculatePips(firstDeal.symbol, firstDeal.direction, weightedEntry, weightedExit) : 0;
     const rMultiple =
       weightedExit && sl
@@ -305,14 +323,16 @@ export async function processMt5Event(db, account, payload) {
     } else {
       await db.run(
         `UPDATE trades SET
-          volume = ?, entry_price = ?, exit_price = ?, commission = ?, swap = ?,
-          gross_pnl = ?, net_pnl = ?, r_multiple = ?, pips = ?, status = ?,
+          volume = ?, entry_price = ?, exit_price = ?, stop_loss = ?, take_profit = ?,
+          commission = ?, swap = ?, gross_pnl = ?, net_pnl = ?, r_multiple = ?, pips = ?, status = ?,
           closed_at = ?, holding_minutes = ?, updated_at = ?
          WHERE id = ?`,
         [
           Number(totalInVol.toFixed(2)),
           Number(weightedEntry.toFixed(5)),
           weightedExit != null ? Number(weightedExit.toFixed(5)) : null,
+          sl,
+          tp,
           commission,
           swap,
           grossPnl,

@@ -32,7 +32,10 @@ export const KilajoJournal: React.FC = () => {
     });
   }, [trades, pairFilter, sessionFilter, sourceFilter]);
 
-  const handleDeleteTrade = async (id: string) => {
+  const handleDeleteTrade = async (id: string, symbol?: string) => {
+    if (!window.confirm(`Delete trade${symbol ? ` (${symbol})` : ''} permanently?`)) {
+      return;
+    }
     await apiFetch(`/api/trades/${id}`, { method: 'DELETE' });
     if (viewingTrade?.id === id) setViewingTrade(null);
     await refreshAll();
@@ -245,7 +248,7 @@ export const KilajoJournal: React.FC = () => {
                             </button>
                             <button
                               type="button"
-                              onClick={() => void handleDeleteTrade(t.id)}
+                              onClick={() => void handleDeleteTrade(t.id, t.symbol)}
                               aria-label={`Delete trade ${t.symbol}`}
                               className="w-7 h-7 rounded-lg flex items-center justify-center text-light-on-surface-variant hover:bg-light-error-container hover:text-light-error"
                             >

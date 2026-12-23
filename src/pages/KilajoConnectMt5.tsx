@@ -68,7 +68,20 @@ export const KilajoConnectMt5: React.FC = () => {
     setLogsAccountLabel(accLabel);
   };
 
-  const handleDelete = async (accountId: string) => {
+  const handleDisconnect = async (accountId: string) => {
+    await apiFetch(`/api/accounts/${accountId}/disconnect`, { method: 'POST' });
+    await refreshAll();
+  };
+
+  const handleReconnect = async (accountId: string) => {
+    await apiFetch(`/api/accounts/${accountId}/reconnect`, { method: 'POST' });
+    await refreshAll();
+  };
+
+  const handleDelete = async (accountId: string, accLabel: string) => {
+    if (!window.confirm(`Permanently delete integration "${accLabel}"? Existing journal trades will be preserved.`)) {
+      return;
+    }
     await apiFetch(`/api/accounts/${accountId}`, { method: 'DELETE' });
     await refreshAll();
   };
@@ -153,8 +166,17 @@ export const KilajoConnectMt5: React.FC = () => {
                       <button type="button" onClick={() => void handleRotate(a.id)} className="px-3 py-1 rounded-full border border-light-outline-variant bg-light-surface-container-lowest font-label text-[11px]">
                         Rotate Token
                       </button>
-                      <button type="button" onClick={() => void handleDelete(a.id)} className="px-3 py-1 rounded-full bg-light-error-container text-light-on-error-container font-label text-[11px]">
-                        Disconnect
+                      {a.status === 'disconnected' ? (
+                        <button type="button" onClick={() => void handleReconnect(a.id)} className="px-3 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
+                          Reconnect
+                        </button>
+                      ) : (
+                        <button type="button" onClick={() => void handleDisconnect(a.id)} className="px-3 py-1 rounded-full border border-light-outline-variant bg-light-surface-container-lowest font-label text-[11px]">
+                          Pause Sync
+                        </button>
+                      )}
+                      <button type="button" onClick={() => void handleDelete(a.id, a.label)} className="px-3 py-1 rounded-full bg-light-error-container text-light-on-error-container font-label text-[11px]">
+                        Delete
                       </button>
                     </div>
                   </div>
