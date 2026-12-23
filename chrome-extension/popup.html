@@ -37,6 +37,13 @@
       cursor: pointer;
     }
     button:hover { background: #0B3B8C; }
+    button.secondary {
+      margin-top: 8px;
+      background: #EFF4FF;
+      color: #002664;
+      border: 1px solid #C4C6D3;
+    }
+    button.secondary:hover { background: #DCE9FF; }
     .status { margin-top: 10px; font-size: 11px; color: #006D30; word-break: break-word; }
   </style>
 </head>
@@ -48,7 +55,7 @@
   <input id="apiUrl" type="text" placeholder="https://kilajo.vercel.app" />
 
   <label for="userId">KILAJO User ID (copy from Integrations)</label>
-  <input id="userId" type="text" placeholder="e.g. google_1083..." />
+  <input id="userId" type="text" placeholder="e.g. 113031144898756408879" />
 
   <div class="row">
     <span>Auto-Capture Enabled</span>
@@ -56,6 +63,7 @@
   </div>
 
   <button id="saveBtn">Save &amp; Sync Now</button>
+  <button id="testBtn" class="secondary">Capture TradingView for Latest Trade</button>
   <div id="status" class="status"></div>
 
   <script src="popup.js"></script>

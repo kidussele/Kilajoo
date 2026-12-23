@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "KILAJO TradingView Auto-Screenshot",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Automatically captures your TradingView chart analysis when MT5 trades open or close and syncs them to KILAJO.",
   "permissions": ["tabs", "storage", "alarms"],
   "host_permissions": [
@@ -12,6 +12,13 @@
   "background": {
     "service_worker": "background.js"
   },
+  "content_scripts": [
+    {
+      "matches": ["https://*.tradingview.com/*"],
+      "js": ["content_tv.js"],
+      "run_at": "document_idle"
+    }
+  ],
   "action": {
     "default_popup": "popup.html",
     "default_title": "KILAJO TradingView Sync"
