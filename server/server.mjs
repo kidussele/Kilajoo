@@ -180,6 +180,35 @@ export async function handleApiRequest(req, res, db, rateLimit) {
         return sendJson(res, 200, result);
       }
 
+      if (method === 'POST' && pathname === '/api/mt5/screenshot') {
+        const kind = body.kind === 'after' ? 'after' : 'before';
+        const positionId = body.positionId != null ? String(body.positionId) : '';
+        const imageDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl : '';
+        if (!imageDataUrl.startsWith('data:image/') || imageDataUrl.length > 3_500_000) {
+          return sendJson(res, 400, { error: 'Invalid or oversized imageDataUrl' });
+        }
+        const trade = positionId
+          ? await db.get(
+              'SELECT id, screenshot_before, screenshot_after FROM trades WHERE account_id = ? AND external_position_id = ? LIMIT 1',
+              [account.id, positionId]
+            )
+          : await db.get(
+              'SELECT id, screenshot_before, screenshot_after FROM trades WHERE account_id = ? ORDER BY updated_at DESC LIMIT 1',
+              [account.id]
+            );
+        if (!trade) {
+          return sendJson(res, 404, { error: 'Target trade not found for screenshot' });
+        }
+        const col = kind === 'after' ? 'screenshot_after' : 'screenshot_before';
+        const existingVal = kind === 'after' ? trade.screenshot_after : trade.screenshot_before;
+        // Preserve TradingView screenshot if already captured unless overwrite=true
+        if (!existingVal || body.overwrite === true) {
+          const now = new Date().toISOString();
+          await db.run(`UPDATE trades SET ${col} = ?, updated_at = ? WHERE id = ?`, [imageDataUrl, now, trade.id]);
+        }
+        return sendJson(res, 200, { ok: true, tradeId: trade.id, kind });
+      }
+
       return sendJson(res, 404, { error: 'Unknown MT5 endpoint' });
     }
 
@@ -607,6 +636,28 @@ export async function handleApiRequest(req, res, db, rateLimit) {
         await db.run('DELETE FROM trades WHERE id = ? AND user_id = ?', [tradeId, userId]);
         return sendJson(res, 200, { ok: true });
       }
+    }
+
+    const screenshotMatch = pathname.match(/^\/api\/trades\/([^/]+)\/screenshot$/);
+    if (screenshotMatch && method === 'POST') {
+      const tradeId = decodeURIComponent(screenshotMatch[1]);
+      const existing = await db.get('SELECT id FROM trades WHERE id = ? AND user_id = ?', [tradeId, userId]);
+      if (!existing) return sendJson(res, 404, { error: 'Trade not found' });
+
+      const kind = body.kind === 'after' ? 'after' : 'before';
+      const imageDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl : '';
+      if (!imageDataUrl.startsWith('data:image/') || imageDataUrl.length > 3_500_000) {
+        return sendJson(res, 400, { error: 'Invalid or oversized imageDataUrl' });
+      }
+      const col = kind === 'after' ? 'screenshot_after' : 'screenshot_before';
+      const now = new Date().toISOString();
+      await db.run(`UPDATE trades SET ${col} = ?, updated_at = ? WHERE id = ? AND user_id = ?`, [
+        imageDataUrl,
+        now,
+        tradeId,
+        userId,
+      ]);
+      return sendJson(res, 200, { ok: true, tradeId, kind });
     }
 
     if (method === 'GET' && pathname === '/api/analytics') {

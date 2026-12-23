@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>KILAJO TradingView Sync</title>
+  <style>
+    body {
+      width: 320px;
+      margin: 0;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #F8F9FF;
+      color: #0B1C30;
+    }
+    h1 { font-size: 15px; margin: 0 0 4px; color: #002664; }
+    p { font-size: 12px; margin: 0 0 12px; color: #434651; }
+    label { display: block; font-size: 11px; font-weight: 600; margin-bottom: 4px; color: #434651; }
+    input[type="text"] {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid #C4C6D3;
+      font-size: 12px;
+      margin-bottom: 10px;
+    }
+    .row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; font-size: 12px; }
+    button {
+      width: 100%;
+      padding: 9px 12px;
+      border: none;
+      border-radius: 999px;
+      background: #1D6FF2;
+      color: #fff;
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover { background: #0B3B8C; }
+    .status { margin-top: 10px; font-size: 11px; color: #006D30; word-break: break-word; }
+  </style>
+</head>
+<body>
+  <h1>KILAJO TradingView Sync</h1>
+  <p>Auto-captures your TradingView chart when MT5 trades open or close.</p>
+
+  <label for="apiUrl">KILAJO URL</label>
+  <input id="apiUrl" type="text" placeholder="https://kilajo.vercel.app" />
+
+  <label for="userId">KILAJO User ID (copy from Integrations)</label>
+  <input id="userId" type="text" placeholder="e.g. google_1083..." />
+
+  <div class="row">
+    <span>Auto-Capture Enabled</span>
+    <input id="enabled" type="checkbox" checked />
+  </div>
+
+  <button id="saveBtn">Save &amp; Sync Now</button>
+  <div id="status" class="status"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

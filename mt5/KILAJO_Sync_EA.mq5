@@ -14,6 +14,7 @@ input string InpApiToken       = "";                         // Per-Account API 
 input string InpSigningSecret  = "";                         // Per-Account HMAC Signing Secret
 input int    InpHeartbeatSec   = 30;                         // Heartbeat & Reconciliation Interval (sec)
 input int    InpHistoryDays    = 30;                         // Historical Reconciliation Lookback (days)
+input bool   InpAutoScreenshot = true;                       // Auto-Capture MT5 Chart on Open & Close
 
 ulong  g_lastSyncedDealTicket = 0;
 datetime g_lastReconcileTime  = 0;
@@ -105,6 +106,16 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
          PostSignedJson("/api/mt5/sync-event", payload);
          if(dealTicket > g_lastSyncedDealTicket)
             g_lastSyncedDealTicket = dealTicket;
+
+         if(InpAutoScreenshot)
+         {
+            long entryType = HistoryDealGetInteger(dealTicket, DEAL_ENTRY);
+            long posId = HistoryDealGetInteger(dealTicket, DEAL_POSITION_ID);
+            if(entryType == DEAL_ENTRY_IN && posId > 0)
+               CaptureAndUploadScreenshot((ulong)posId, "before");
+            else if((entryType == DEAL_ENTRY_OUT || entryType == DEAL_ENTRY_OUT_BY) && posId > 0)
+               CaptureAndUploadScreenshot((ulong)posId, "after");
+         }
       }
    }
    else if(trans.type == TRADE_TRANSACTION_POSITION)
@@ -203,6 +214,57 @@ string BuildSingleDealPayload(ulong dealTicket)
    return BuildAccountTelemetryPrefix() +
           ",\"positions\":[" + BuildOpenPositionsList() + "]" +
           ",\"deals\":[" + FormatDealJson(dealTicket) + "]}";
+}
+
+void CaptureAndUploadScreenshot(ulong posId, string kind)
+{
+   string fileName = StringFormat("kilajo_shot_%I64u_%s.png", posId, kind);
+   if(!ChartScreenShot(0, fileName, 1280, 720, ALIGN_RIGHT))
+   {
+      Print("KILAJO Sync EA: ChartScreenShot failed, err=", GetLastError());
+      return;
+   }
+
+   int handle = FileOpen(fileName, FILE_READ | FILE_BIN);
+   if(handle == INVALID_HANDLE)
+   {
+      Print("KILAJO Sync EA: Failed to open screenshot file ", fileName);
+      return;
+   }
+
+   int fileSize = (int)FileSize(handle);
+   if(fileSize <= 0 || fileSize > 2200000)
+   {
+      FileClose(handle);
+      FileDelete(fileName);
+      return;
+   }
+
+   uchar rawBytes[];
+   ArrayResize(rawBytes, fileSize);
+   uint readCount = FileReadArray(handle, rawBytes, 0, fileSize);
+   FileClose(handle);
+   FileDelete(fileName);
+   if(readCount == 0) return;
+
+   uchar b64Bytes[];
+   uchar emptyKey[];
+   if(CryptEncode(CRYPT_BASE64, rawBytes, emptyKey, b64Bytes) <= 0)
+   {
+      Print("KILAJO Sync EA: Base64 encode failed, err=", GetLastError());
+      return;
+   }
+   string b64Str = CharArrayToString(b64Bytes, 0, WHOLE_ARRAY, CP_UTF8);
+   StringReplace(b64Str, "\r", "");
+   StringReplace(b64Str, "\n", "");
+
+   string payload = StringFormat(
+      "{\"positionId\":\"%I64u\",\"kind\":\"%s\",\"imageDataUrl\":\"data:image/png;base64,%s\"}",
+      posId,
+      kind,
+      b64Str
+   );
+   PostSignedJson("/api/mt5/screenshot", payload);
 }
 
 string FormatIsoTime(datetime ts)

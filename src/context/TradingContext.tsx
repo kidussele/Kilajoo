@@ -258,9 +258,48 @@ export const TradingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [apiFetch, selectedAccountId, user, userId]);
 
+  const silentRefresh = useCallback(async () => {
+    try {
+      const [accRes, trdRes, anaRes] = await Promise.all([
+        apiFetch<{ accounts: ApiAccount[] }>('/api/accounts'),
+        apiFetch<{ trades: ApiTrade[] }>(`/api/trades?accountId=${encodeURIComponent(selectedAccountId)}`),
+        apiFetch<AnalyticsResponse>(`/api/analytics?accountId=${encodeURIComponent(selectedAccountId)}`),
+      ]);
+      setAccounts(accRes.accounts);
+      setTrades(trdRes.trades);
+      setAnalytics(anaRes);
+      setApiOnline(true);
+    } catch {
+      // keep existing state on transient background poll failure
+    }
+  }, [apiFetch, selectedAccountId]);
+
   useEffect(() => {
     void refreshAll();
   }, [refreshAll]);
+
+  // Real-time background sync every 4s while tab is visible (no manual refresh needed)
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void silentRefresh();
+      }
+    }, 4000);
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void silentRefresh();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [silentRefresh]);
 
   const seedDemo = async () => {
     await apiFetch('/api/demo/seed', { method: 'POST' });

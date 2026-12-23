@@ -24,6 +24,7 @@ function downloadMt5SetFile(
     `InpSigningSecret=${creds.signingSecret}`,
     'InpHeartbeatSec=30',
     'InpHistoryDays=30',
+    'InpAutoScreenshot=true',
   ].join('\r\n') + '\r\n';
 
   // Encode as UTF-16LE with BOM (native MetaTrader 5 .set format)
@@ -58,7 +59,8 @@ interface SyncLog {
 }
 
 export const KilajoConnectMt5: React.FC = () => {
-  const { accounts, apiFetch, refreshAll } = useTrading();
+  const { accounts, apiFetch, refreshAll, userId } = useTrading();
+  const [copiedUid, setCopiedUid] = useState(false);
   const [label, setLabel] = useState('FTMO $100K Challenge');
   const [brokerName, setBrokerName] = useState('FTMO');
   const [serverName, setServerName] = useState('FTMO-Server3');
@@ -263,6 +265,45 @@ export const KilajoConnectMt5: React.FC = () => {
               )}
             </article>
           )}
+
+          {/* TradingView Auto-Screenshot Chrome Extension */}
+          <article className="p-gutter-xl rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-gutter-sm">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-title text-title-lg text-light-on-surface">TradingView Auto-Screenshot</h2>
+                <p className="font-body text-body-sm text-light-on-surface-variant">
+                  Automatically captures your TradingView chart when MT5 trades open &amp; close (MT5 chart fallback also active).
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px] shrink-0">
+                Real-Time Sync
+              </span>
+            </div>
+
+            <div className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
+              <div className="font-mono text-[12px]">
+                <span className="text-light-on-surface-variant">Your KILAJO User ID: </span>
+                <strong className="text-light-on-surface">{userId}</strong>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard.writeText(userId);
+                  setCopiedUid(true);
+                  window.setTimeout(() => setCopiedUid(false), 2000);
+                }}
+                className="px-3 py-1 rounded-full bg-light-primary text-white font-label text-[11px]"
+              >
+                {copiedUid ? 'Copied!' : 'Copy User ID'}
+              </button>
+            </div>
+
+            <ol className="list-decimal list-inside font-body text-[12px] text-light-on-surface-variant space-y-1">
+              <li>Open Chrome → go to <code className="font-mono text-light-on-surface">chrome://extensions</code> and enable <strong>Developer mode</strong>.</li>
+              <li>Click <strong>Load unpacked</strong> and select the <code className="font-mono text-light-on-surface">chrome-extension</code> folder in your KILAJO project.</li>
+              <li>Click the extension icon, paste your <strong>KILAJO User ID</strong> above, and click <strong>Save &amp; Sync Now</strong>.</li>
+            </ol>
+          </article>
         </div>
       </div>
     </WorkspaceShell>
