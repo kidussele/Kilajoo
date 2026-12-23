@@ -6,7 +6,16 @@ import { useTrading } from '../context/TradingContext';
 export const KilajoDashboard: React.FC = () => {
   const { accounts, trades, analytics, apiOnline, seedDemo, clearDemo, selectedAccountId } = useTrading();
   const [dateRange, setDateRange] = useState<'ALL' | '7D' | '30D' | '90D'>('ALL');
+  const [activityView, setActivityView] = useState<'cards' | 'table'>('cards');
   const [busyDemo, setBusyDemo] = useState(false);
+  const [cursorHover, setCursorHover] = useState<{
+    x: number;
+    y: number;
+    equity: number;
+    drawdownPct: number;
+    stepIdx: number;
+    label: string;
+  } | null>(null);
 
   const summary = analytics?.summary;
   const visibleAccounts =
@@ -35,19 +44,32 @@ export const KilajoDashboard: React.FC = () => {
   const totalBalance = visibleAccounts.reduce((s, a) => s + Number(a.current_balance || 0), 0);
   const totalEquity = visibleAccounts.reduce((s, a) => s + Number(a.current_equity || 0), 0);
 
-  const curvePoints = useMemo(() => {
+  const curveGeom = useMemo(() => {
     const pts = analytics?.equityCurve || [];
     if (pts.length < 2) return null;
     const minEq = Math.min(...pts.map((p) => p.equity));
     const maxEq = Math.max(...pts.map((p) => p.equity));
     const span = Math.max(1, maxEq - minEq);
     const coords = pts.map((p, idx) => {
-      const x = 16 + (idx / (pts.length - 1)) * 608;
-      const y = 168 - ((p.equity - minEq) / span) * 136;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
+      const x = 58 + (idx / (pts.length - 1)) * 566;
+      const y = 170 - ((p.equity - minEq) / span) * 140;
+      return { x, y, point: p };
     });
-    return { coords, polyline: coords.join(' '), minEq, maxEq, last: pts[pts.length - 1] };
+    return {
+      pts: coords,
+      polyline: coords.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '),
+      yLabels: [maxEq, minEq + span * 0.5, minEq].map(
+        (v) => `$${v.toLocaleString('en-US', { maximumFractionDigits: 0 })}`
+      ),
+      minEq,
+      maxEq,
+      last: pts[pts.length - 1],
+    };
   }, [analytics]);
+
+  const winRate = summary?.winRate ?? 0;
+  const donutDash = 131.95;
+  const donutOffset = donutDash - (donutDash * Math.min(100, winRate)) / 100;
 
   return (
     <WorkspaceShell title="Overview Dashboard" subtitle="Real-time Portfolio, Equity & Performance">
@@ -109,115 +131,226 @@ export const KilajoDashboard: React.FC = () => {
 
       {/* Top KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-md">
-        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-1">
-          <span className="font-label text-label-sm text-light-on-surface-variant uppercase">Balance / Equity</span>
-          <span className="font-mono text-mono-lg text-light-on-surface tabular-nums">
-            ${totalBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </span>
-          <span className="font-mono text-mono-sm text-success tabular-nums">
-            Equity: ${totalEquity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm hover:shadow-md transition-shadow flex items-center justify-between gap-3">
+          <div>
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">Balance / Equity</span>
+            <p className="font-mono text-mono-lg font-bold text-light-on-surface tabular-nums mt-0.5">
+              ${totalBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </p>
+            <span className="font-mono text-[11px] text-success font-medium tabular-nums">
+              Equity: ${totalEquity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </span>
+          </div>
+          <span className="w-11 h-11 rounded-2xl bg-[#E6F0FF] text-[#1D6FF2] flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[22px]" aria-hidden="true">account_balance_wallet</span>
           </span>
         </article>
 
-        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-1">
-          <span className="font-label text-label-sm text-light-on-surface-variant uppercase">Total Net P&amp;L</span>
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm hover:shadow-md transition-shadow flex items-center justify-between gap-3">
+          <div>
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">Total Net P&amp;L</span>
+            <p
+              className={`font-mono text-mono-lg font-bold tabular-nums mt-0.5 ${
+                (summary?.netPnl || 0) >= 0 ? 'text-success' : 'text-light-error'
+              }`}
+            >
+              {(summary?.netPnl || 0) >= 0 ? '+' : '-'}$
+              {Math.abs(summary?.netPnl || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </p>
+            <span className="font-body text-[11px] text-light-on-surface-variant">
+              Return {(summary?.returnPct || 0) >= 0 ? '+' : ''}
+              {summary?.returnPct || 0}% • Max DD -{summary?.maxDrawdownPct || 0}%
+            </span>
+          </div>
           <span
-            className={`font-mono text-mono-lg tabular-nums ${
-              (summary?.netPnl || 0) >= 0 ? 'text-success' : 'text-light-error'
+            className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+              (summary?.netPnl || 0) >= 0
+                ? 'bg-success-container text-success'
+                : 'bg-light-error-container text-light-error'
             }`}
           >
-            {(summary?.netPnl || 0) >= 0 ? '+' : '-'}$
-            {Math.abs(summary?.netPnl || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </span>
-          <span className="font-body text-[12px] text-light-on-surface-variant">
-            Return: {(summary?.returnPct || 0) >= 0 ? '+' : ''}
-            {summary?.returnPct || 0}% • Max DD: -{summary?.maxDrawdownPct || 0}%
+            <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+              {(summary?.netPnl || 0) >= 0 ? 'trending_up' : 'trending_down'}
+            </span>
           </span>
         </article>
 
-        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-1">
-          <span className="font-label text-label-sm text-light-on-surface-variant uppercase">Win Rate &amp; PF</span>
-          <span className="font-mono text-mono-lg text-light-on-surface tabular-nums">
-            {summary?.winRate || 0}% • PF {summary?.profitFactor || 0}
-          </span>
-          <span className="font-body text-[12px] text-light-on-surface-variant">
-            {summary?.winningTrades || 0}W / {summary?.losingTrades || 0}L / {summary?.breakEvenTrades || 0}BE
-          </span>
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm hover:shadow-md transition-shadow flex items-center justify-between gap-3">
+          <div>
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">Win Rate &amp; PF</span>
+            <p className="font-mono text-mono-lg font-bold text-light-on-surface tabular-nums mt-0.5">
+              {winRate}% <span className="text-[13px] font-semibold text-light-primary">• PF {summary?.profitFactor || 0}</span>
+            </p>
+            <span className="font-body text-[11px] text-light-on-surface-variant">
+              {summary?.winningTrades || 0}W / {summary?.losingTrades || 0}L / {summary?.breakEvenTrades || 0}BE
+            </span>
+          </div>
+          <svg viewBox="0 0 56 56" className="w-12 h-12 shrink-0 -rotate-90" aria-hidden="true">
+            <circle cx="28" cy="28" r="21" fill="none" stroke="#DCE7F7" strokeWidth="6" />
+            <circle
+              cx="28"
+              cy="28"
+              r="21"
+              fill="none"
+              stroke="#1D6FF2"
+              strokeWidth="6"
+              strokeLinecap="round"
+              strokeDasharray={donutDash}
+              strokeDashoffset={donutOffset}
+            />
+          </svg>
         </article>
 
-        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-1">
-          <span className="font-label text-label-sm text-light-on-surface-variant uppercase">Expectancy &amp; Avg R</span>
-          <span className="font-mono text-mono-lg text-light-primary tabular-nums">
-            {(summary?.avgR || 0) >= 0 ? '+' : ''}
-            {summary?.avgR || 0}R
-          </span>
-          <span className="font-body text-[12px] text-light-on-surface-variant">
-            ${summary?.expectancyDollar || 0}/trade • {summary?.totalTrades || 0} trades
+        <article className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm hover:shadow-md transition-shadow flex items-center justify-between gap-3">
+          <div>
+            <span className="font-label text-[11px] text-light-on-surface-variant uppercase">Expectancy &amp; Avg R</span>
+            <p className="font-mono text-mono-lg font-bold text-light-primary tabular-nums mt-0.5">
+              {(summary?.avgR || 0) >= 0 ? '+' : ''}
+              {summary?.avgR || 0}R
+            </p>
+            <span className="font-body text-[11px] text-light-on-surface-variant">
+              ${summary?.expectancyDollar || 0}/trade • {summary?.totalTrades || 0} trades
+            </span>
+          </div>
+          <span className="w-11 h-11 rounded-2xl bg-light-secondary-container text-light-secondary flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[22px]" aria-hidden="true">auto_graph</span>
           </span>
         </article>
       </div>
 
       {/* Equity Curve + Connected Accounts */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
-        <article className="lg:col-span-8 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col justify-between gap-gutter-md">
+        <article className="lg:col-span-8 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col justify-between gap-gutter-md">
           <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
             <div>
               <h2 className="font-title text-title-lg text-light-on-surface">Equity Curve</h2>
               <p className="font-body text-body-sm text-light-on-surface-variant">
-                Computed from {summary?.totalTrades || 0} recorded trade(s)
+                Computed from {summary?.totalTrades || 0} recorded trade(s) • Hover curve to inspect equity
               </p>
             </div>
-            <div className="flex items-center gap-1 bg-light-surface-container-low p-1 rounded-full border border-light-outline-variant">
-              {(['ALL', '7D', '30D', '90D'] as const).map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => setDateRange(r)}
-                  className={`px-3 py-1 rounded-full font-label text-[11px] ${
-                    dateRange === r ? 'bg-light-primary text-white' : 'text-light-on-surface-variant'
-                  }`}
-                >
-                  {r}
-                </button>
-              ))}
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1 bg-light-surface-container-low p-1 rounded-full border border-light-outline-variant">
+                {(['ALL', '7D', '30D', '90D'] as const).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setDateRange(r)}
+                    className={`px-3 py-1 rounded-full font-label text-[11px] transition-colors ${
+                      dateRange === r ? 'bg-light-primary text-white' : 'text-light-on-surface-variant'
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+              <Link to="/analytics" className="hidden sm:inline-flex font-label text-[12px] text-light-primary hover:underline">
+                Full Analytics →
+              </Link>
             </div>
           </div>
 
-          {curvePoints ? (
-            <svg viewBox="0 0 640 190" className="w-full h-52" role="img" aria-label="Real-time equity curve">
-              <defs>
-                <linearGradient id="dashCurveFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#1D6FF2" stopOpacity="0.24" />
-                  <stop offset="100%" stopColor="#1D6FF2" stopOpacity="0" />
-                </linearGradient>
-              </defs>
-              <line x1="16" y1="36" x2="624" y2="36" stroke="#DCE7F7" strokeDasharray="4 4" />
-              <line x1="16" y1="102" x2="624" y2="102" stroke="#DCE7F7" strokeDasharray="4 4" />
-              <line x1="16" y1="168" x2="624" y2="168" stroke="#DCE7F7" strokeDasharray="4 4" />
-              <polygon
-                fill="url(#dashCurveFill)"
-                points={`${curvePoints.polyline} 624,178 16,178`}
-              />
-              <polyline
-                fill="none"
-                stroke="#1D6FF2"
-                strokeWidth="3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                points={curvePoints.polyline}
-              />
-            </svg>
+          {curveGeom ? (
+            <div className="relative w-full">
+              <svg
+                viewBox="0 0 640 195"
+                className="w-full h-56 cursor-crosshair select-none"
+                role="img"
+                aria-label="Real-time equity curve"
+                onMouseMove={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (!rect.width || curveGeom.pts.length < 2) return;
+                  const rawX = ((e.clientX - rect.left) / rect.width) * 640;
+                  const clampedX = Math.max(58, Math.min(624, rawX));
+                  const ratio = (clampedX - 58) / 566;
+                  const exactIdx = ratio * (curveGeom.pts.length - 1);
+                  const i0 = Math.min(curveGeom.pts.length - 2, Math.max(0, Math.floor(exactIdx)));
+                  const i1 = i0 + 1;
+                  const frac = exactIdx - i0;
+                  const p0 = curveGeom.pts[i0];
+                  const p1 = curveGeom.pts[i1];
+                  const y = p0.y + (p1.y - p0.y) * frac;
+                  const equity = p0.point.equity + (p1.point.equity - p0.point.equity) * frac;
+                  const drawdownPct = p0.point.drawdownPct + (p1.point.drawdownPct - p0.point.drawdownPct) * frac;
+                  const nearestIdx = Math.round(exactIdx);
+                  setCursorHover({
+                    x: clampedX,
+                    y,
+                    equity,
+                    drawdownPct,
+                    stepIdx: nearestIdx,
+                    label: curveGeom.pts[nearestIdx].point.label,
+                  });
+                }}
+                onMouseLeave={() => setCursorHover(null)}
+              >
+                <defs>
+                  <linearGradient id="dashCurveFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#1D6FF2" stopOpacity="0.22" />
+                    <stop offset="100%" stopColor="#1D6FF2" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                {[30, 100, 170].map((y, idx) => (
+                  <g key={y}>
+                    <text x="4" y={y + 4} fill="#64748B" fontSize="10" fontFamily="Red Hat Mono, monospace">
+                      {curveGeom.yLabels[idx]}
+                    </text>
+                    <line x1="58" y1={y} x2="624" y2={y} stroke="#DCE7F7" strokeOpacity="0.7" strokeDasharray="4 4" />
+                  </g>
+                ))}
+                <polygon fill="url(#dashCurveFill)" points={`${curveGeom.polyline} 624,175 58,175`} />
+                <polyline
+                  fill="none"
+                  stroke="#1D6FF2"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  points={curveGeom.polyline}
+                />
+                {cursorHover && (
+                  <g pointerEvents="none">
+                    <line x1={cursorHover.x} y1="24" x2={cursorHover.x} y2="175" stroke="#94A3B8" strokeWidth="1" strokeDasharray="3 3" />
+                    <line x1="58" y1={cursorHover.y} x2="624" y2={cursorHover.y} stroke="#94A3B8" strokeWidth="1" strokeDasharray="3 3" />
+                    <circle cx={cursorHover.x} cy={cursorHover.y} r="9" fill="#1D6FF2" fillOpacity="0.18" />
+                    <circle cx={cursorHover.x} cy={cursorHover.y} r="4.5" fill="#1D6FF2" stroke="#FFFFFF" strokeWidth="2" />
+                  </g>
+                )}
+              </svg>
+
+              {cursorHover && (
+                <div
+                  className="pointer-events-none absolute z-10 px-3 py-2 rounded-xl bg-light-inverse-surface text-light-inverse-on-surface shadow-lg border border-white/10 text-[11px] font-mono whitespace-nowrap"
+                  style={{
+                    left: `${Math.min(76, Math.max(10, (cursorHover.x / 640) * 100))}%`,
+                    top: `${Math.max(4, (cursorHover.y / 195) * 100 - 26)}%`,
+                    transform: 'translate(-50%, -100%)',
+                  }}
+                >
+                  <div className="font-semibold text-[12px]">
+                    ${cursorHover.equity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </div>
+                  <div className="opacity-80 text-[10px]">
+                    Step #{cursorHover.stepIdx} • {cursorHover.label} • DD -{cursorHover.drawdownPct.toFixed(2)}%
+                  </div>
+                </div>
+              )}
+            </div>
           ) : (
-            <div className="h-52 rounded-xl bg-light-surface-container-low flex items-center justify-center font-body text-body-sm text-light-on-surface-variant">
+            <div className="h-56 rounded-xl bg-light-surface-container-low flex items-center justify-center font-body text-body-sm text-light-on-surface-variant">
               Record or sync at least 1 closed trade to plot your live equity curve.
             </div>
           )}
         </article>
 
-        <article className="lg:col-span-4 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-gutter-md">
+        <article className="lg:col-span-4 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-gutter-md">
           <div className="flex items-center justify-between">
-            <h2 className="font-title text-title-lg text-light-on-surface">Connected Accounts</h2>
-            <Link to="/connect" className="font-label text-label-sm text-light-primary hover:underline">
+            <div>
+              <h2 className="font-title text-title-lg text-light-on-surface">Connected Accounts</h2>
+              <p className="font-body text-[12px] text-light-on-surface-variant">{visibleAccounts.length} active terminal(s)</p>
+            </div>
+            <Link
+              to="/connect"
+              className="px-3 py-1 rounded-full bg-light-surface-container-low border border-light-outline-variant font-label text-[11px] text-light-primary hover:bg-light-surface-container"
+            >
               + Manage
             </Link>
           </div>
@@ -227,41 +360,155 @@ export const KilajoDashboard: React.FC = () => {
             </p>
           ) : (
             <div className="flex flex-col gap-gutter-sm">
-              {visibleAccounts.map((acc) => (
-                <div
-                  key={acc.id}
-                  className="p-gutter-sm rounded-xl bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0">
-                    <p className="font-label text-label-sm text-light-on-surface truncate">{acc.label}</p>
-                    <p className="font-mono text-[11px] text-light-on-surface-variant">
-                      {acc.broker_name} • #{acc.account_number}
-                    </p>
+              {visibleAccounts.map((acc) => {
+                const isConnected = acc.status === 'connected';
+                return (
+                  <div
+                    key={acc.id}
+                    className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant hover:border-light-primary/40 transition-colors flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0 flex items-start gap-2.5">
+                      <span
+                        className={`mt-1.5 w-2.5 h-2.5 rounded-full shrink-0 ${
+                          isConnected ? 'bg-success shadow-[0_0_8px_rgba(0,109,48,0.5)]' : 'bg-warning'
+                        }`}
+                      />
+                      <div className="min-w-0">
+                        <p className="font-label text-label-sm font-semibold text-light-on-surface truncate">{acc.label}</p>
+                        <p className="font-mono text-[11px] text-light-on-surface-variant truncate">
+                          {acc.broker_name} • #{acc.account_number}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="font-mono text-mono-sm font-bold text-success tabular-nums">
+                        ${Number(acc.current_equity).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                      </p>
+                      <span className="font-mono text-[10px] uppercase text-light-on-surface-variant">
+                        Bal ${Number(acc.current_balance).toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                      </span>
+                    </div>
                   </div>
-                  <div className="text-right shrink-0">
-                    <p className="font-mono text-mono-sm font-semibold text-success tabular-nums">
-                      ${Number(acc.current_equity).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                    </p>
-                    <span className="font-label text-[10px] uppercase text-light-on-surface-variant">{acc.status}</span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </article>
       </div>
 
-      {/* Recent Activity */}
-      <article className="rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden">
-        <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex items-center justify-between">
-          <h2 className="font-title text-title-md text-light-on-surface">Recent Trading Activity</h2>
-          <Link to="/journal" className="font-label text-label-sm text-light-primary hover:underline">
-            Open Full Journal →
-          </Link>
+      {/* Recent Trading Activity */}
+      <article className="rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm overflow-hidden">
+        <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div>
+            <h2 className="font-title text-title-md text-light-on-surface">Recent Trading Activity ({recentTrades.length})</h2>
+            <p className="font-body text-[12px] text-light-on-surface-variant">Latest executions across your connected MT5 and manual ledger</p>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1 bg-light-surface-container-low p-1 rounded-full border border-light-outline-variant">
+              <button
+                type="button"
+                onClick={() => setActivityView('cards')}
+                className={`px-3 py-1 rounded-full font-label text-[11px] transition-colors ${
+                  activityView === 'cards' ? 'bg-light-primary text-white' : 'text-light-on-surface-variant'
+                }`}
+              >
+                Cards
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivityView('table')}
+                className={`px-3 py-1 rounded-full font-label text-[11px] transition-colors ${
+                  activityView === 'table' ? 'bg-light-primary text-white' : 'text-light-on-surface-variant'
+                }`}
+              >
+                Table
+              </button>
+            </div>
+            <Link to="/journal" className="font-label text-label-sm text-light-primary hover:underline">
+              Open Full Journal →
+            </Link>
+          </div>
         </div>
+
         {recentTrades.length === 0 ? (
           <div className="p-gutter-lg text-center font-body text-body-sm text-light-on-surface-variant">
             No trading activity in the selected window.
+          </div>
+        ) : activityView === 'cards' ? (
+          <div className="p-gutter-lg grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-gutter-md">
+            {recentTrades.map((t) => {
+              const isWin = t.net_pnl > 0;
+              const isLoss = t.net_pnl < 0;
+              const accentBorder = isWin
+                ? 'border-l-4 border-l-success'
+                : isLoss
+                ? 'border-l-4 border-l-light-error'
+                : 'border-l-4 border-l-light-outline-variant';
+
+              return (
+                <div
+                  key={t.id}
+                  className={`p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant ${accentBorder} shadow-sm hover:shadow-md hover:border-light-primary/40 transition-all flex flex-col gap-3`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-title-md font-bold text-light-on-surface">{t.symbol}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full font-label text-[10px] font-semibold ${
+                            t.direction === 'LONG'
+                              ? 'bg-success-container text-on-success-container'
+                              : 'bg-light-error-container text-light-on-error-container'
+                          }`}
+                        >
+                          {t.direction}
+                        </span>
+                      </div>
+                      <span className="font-mono text-[11px] text-light-on-surface-variant">
+                        {t.opened_at.slice(0, 10)} • {t.volume} lots
+                      </span>
+                    </div>
+
+                    <div className="text-right">
+                      <p
+                        className={`font-mono text-title-md font-bold tabular-nums ${
+                          isWin ? 'text-success' : isLoss ? 'text-light-error' : 'text-light-on-surface-variant'
+                        }`}
+                      >
+                        {t.net_pnl >= 0 ? '+' : '-'}${Math.abs(t.net_pnl).toFixed(2)}
+                      </p>
+                      {t.r_multiple !== 0 && (
+                        <span
+                          className={`inline-block font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded ${
+                            t.r_multiple > 0
+                              ? 'bg-success-container/60 text-on-success-container'
+                              : 'bg-light-error-container/60 text-light-on-error-container'
+                          }`}
+                        >
+                          {t.r_multiple > 0 ? '+' : ''}
+                          {t.r_multiple.toFixed(2)}R
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-light-surface-container-low text-[11px]">
+                    <div>
+                      <span className="block font-label text-[10px] text-light-on-surface-variant uppercase">Entry</span>
+                      <span className="font-mono font-semibold text-light-on-surface tabular-nums">{t.entry_price}</span>
+                    </div>
+                    <div>
+                      <span className="block font-label text-[10px] text-light-on-surface-variant uppercase">Exit</span>
+                      <span className="font-mono font-semibold text-light-on-surface tabular-nums">{t.exit_price ?? 'Open'}</span>
+                    </div>
+                    <div className="text-right">
+                      <span className="block font-label text-[10px] text-light-on-surface-variant uppercase">Setup</span>
+                      <span className="font-body font-medium text-light-on-surface truncate block">{t.setup_name || '—'}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div className="overflow-x-auto">
