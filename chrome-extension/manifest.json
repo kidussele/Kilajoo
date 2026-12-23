@@ -3,11 +3,12 @@
   "name": "KILAJO TradingView Auto-Screenshot",
   "version": "1.1.0",
   "description": "Automatically captures your TradingView chart analysis when MT5 trades open or close and syncs them to KILAJO.",
-  "permissions": ["tabs", "storage", "alarms"],
+  "permissions": ["tabs", "activeTab", "storage", "alarms"],
   "host_permissions": [
     "https://kilajo.vercel.app/*",
     "http://localhost:4000/*",
-    "https://*.tradingview.com/*"
+    "https://*.tradingview.com/*",
+    "<all_urls>"
   ],
   "background": {
     "service_worker": "background.js"
