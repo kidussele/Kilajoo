@@ -306,7 +306,12 @@ const SCHEMA_STATEMENTS = [
 ];
 
 export function createDbAdapter(dbPathOverride) {
-  const rawPgUrl = process.env.POSTGRES_URL_NON_POOLING || process.env.POSTGRES_URL || process.env.DATABASE_URL || '';
+  const rawPgUrl =
+    process.env.POSTGRES_URL ||
+    process.env.POSTGRES_PRISMA_URL ||
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_URL_NON_POOLING ||
+    '';
   const usePostgres =
     /^postgres(ql)?:\/\//i.test(rawPgUrl) && dbPathOverride !== ':memory:';
 
@@ -317,6 +322,9 @@ export function createDbAdapter(dbPathOverride) {
     const pool = new pg.Pool({
       connectionString: cleanPgUrl,
       ssl: isLocalPg ? false : { rejectUnauthorized: false },
+      max: 3,
+      idleTimeoutMillis: 10000,
+      connectionTimeoutMillis: 10000,
     });
 
     let initPromise = null;
@@ -325,6 +333,13 @@ export function createDbAdapter(dbPathOverride) {
         initPromise = (async () => {
           const client = await pool.connect();
           try {
+            // Fast path: skip 17 DDL statements if schema is already initialized
+            try {
+              const mig = await client.query('SELECT id FROM migrations WHERE id = 1 LIMIT 1');
+              if (mig.rows.length > 0) return;
+            } catch {
+              // migrations table does not exist yet — run full schema init
+            }
             for (const stmt of SCHEMA_STATEMENTS) {
               await client.query(toPostgresSchema(stmt));
             }
@@ -335,7 +350,10 @@ export function createDbAdapter(dbPathOverride) {
           } finally {
             client.release();
           }
-        })();
+        })().catch((err) => {
+          initPromise = null;
+          throw err;
+        });
       }
       return initPromise;
     };

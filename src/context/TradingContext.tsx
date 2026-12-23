@@ -287,13 +287,13 @@ export const TradingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     void refreshAll();
   }, [refreshAll]);
 
-  // Real-time background sync every 4s while tab is visible (no manual refresh needed)
+  // Real-time background sync every 10s while tab is visible (no manual refresh needed)
   useEffect(() => {
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void silentRefresh();
       }
-    }, 4000);
+    }, 10000);
 
     const onFocusOrVisible = () => {
       if (document.visibilityState === 'visible') {
