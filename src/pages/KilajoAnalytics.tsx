@@ -35,6 +35,7 @@ export const KilajoAnalytics: React.FC = () => {
   });
   const [chartMode, setChartMode] = useState<'equity' | 'drawdown'>('equity');
   const [stepView, setStepView] = useState<'cards' | 'table'>('table');
+  const [mcHoverStep, setMcHoverStep] = useState<number | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [cursorHover, setCursorHover] = useState<{
     x: number;
@@ -1663,39 +1664,112 @@ export const KilajoAnalytics: React.FC = () => {
                 const maxV = Math.max(...allVals);
                 const span = Math.max(1, maxV - minV);
                 const colors = ['#6366F1', '#1D6FF2', '#0EA96B', '#F59E0B', '#EC4899', '#14B8A6', '#8B5CF6', '#3B82F6'];
+                const pathLen = monteCarlo.samplePaths[0]?.length || 1;
+                const activeStep = mcHoverStep != null ? Math.min(pathLen - 1, Math.max(0, mcHoverStep)) : null;
+                const activeX = activeStep != null ? 66 + (activeStep / Math.max(1, pathLen - 1)) * 560 : 0;
+                const stepVals =
+                  activeStep != null
+                    ? monteCarlo.samplePaths.map((p) => p[activeStep] ?? monteCarlo.startEquity).sort((a, b) => a - b)
+                    : [];
+                const stepMin = stepVals.length > 0 ? stepVals[0] : 0;
+                const stepMax = stepVals.length > 0 ? stepVals[stepVals.length - 1] : 0;
+                const stepMed = stepVals.length > 0 ? stepVals[Math.floor(stepVals.length / 2)] : 0;
+                const stepDeltaPct =
+                  activeStep != null && monteCarlo.startEquity > 0
+                    ? (((stepMed - monteCarlo.startEquity) / monteCarlo.startEquity) * 100).toFixed(2)
+                    : '0.00';
+
                 return (
-                  <svg viewBox="0 0 640 210" className="w-full h-60" role="img" aria-label="Monte Carlo equity simulation paths">
-                    {[24, 108, 192].map((y, idx) => {
-                      const val = idx === 0 ? maxV : idx === 1 ? minV + span * 0.5 : minV;
-                      return (
-                        <g key={y}>
-                          <text x="4" y={y + 4} fill="#64748B" fontSize="11" fontFamily="Red Hat Mono, monospace">
-                            ${val.toLocaleString('en-US', { maximumFractionDigits: 0 })}
-                          </text>
-                          <line x1="66" y1={y} x2="626" y2={y} stroke="#DCE7F7" strokeOpacity="0.6" strokeDasharray="4 4" />
+                  <div className="relative w-full">
+                    <svg
+                      viewBox="0 0 640 210"
+                      className="w-full h-60 cursor-crosshair select-none"
+                      role="img"
+                      aria-label="Monte Carlo equity simulation paths"
+                      onMouseMove={(e) => {
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        if (!rect.width || pathLen < 2) return;
+                        const rawX = ((e.clientX - rect.left) / rect.width) * 640;
+                        const clampedX = Math.max(66, Math.min(626, rawX));
+                        const stepIdx = Math.round(((clampedX - 66) / 560) * (pathLen - 1));
+                        setMcHoverStep(stepIdx);
+                      }}
+                      onMouseLeave={() => setMcHoverStep(null)}
+                    >
+                      {[24, 108, 192].map((y, idx) => {
+                        const val = idx === 0 ? maxV : idx === 1 ? minV + span * 0.5 : minV;
+                        return (
+                          <g key={y}>
+                            <text x="4" y={y + 4} fill="#64748B" fontSize="11" fontFamily="Red Hat Mono, monospace">
+                              ${val.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                            </text>
+                            <line x1="66" y1={y} x2="626" y2={y} stroke="#DCE7F7" strokeOpacity="0.6" strokeDasharray="4 4" />
+                          </g>
+                        );
+                      })}
+                      {monteCarlo.samplePaths.map((path, pIdx) => {
+                        const pts = path
+                          .map((v, stepIdx) => {
+                            const x = 66 + (stepIdx / Math.max(1, path.length - 1)) * 560;
+                            const y = 192 - ((v - minV) / span) * 168;
+                            return `${x.toFixed(1)},${y.toFixed(1)}`;
+                          })
+                          .join(' ');
+                        return (
+                          <polyline
+                            key={pIdx}
+                            fill="none"
+                            stroke={colors[pIdx % colors.length]}
+                            strokeOpacity={activeStep != null ? '0.85' : '0.7'}
+                            strokeWidth="2"
+                            points={pts}
+                          />
+                        );
+                      })}
+                      {activeStep != null && (
+                        <g pointerEvents="none">
+                          <line x1={activeX} y1="18" x2={activeX} y2="196" stroke="#94A3B8" strokeWidth="1.2" strokeDasharray="3 3" />
+                          {monteCarlo.samplePaths.map((path, pIdx) => {
+                            const v = path[activeStep] ?? monteCarlo.startEquity;
+                            const cy = 192 - ((v - minV) / span) * 168;
+                            return (
+                              <circle
+                                key={pIdx}
+                                cx={activeX}
+                                cy={cy}
+                                r="3.8"
+                                fill={colors[pIdx % colors.length]}
+                                stroke="#FFFFFF"
+                                strokeWidth="1.5"
+                              />
+                            );
+                          })}
                         </g>
-                      );
-                    })}
-                    {monteCarlo.samplePaths.map((path, pIdx) => {
-                      const pts = path
-                        .map((v, stepIdx) => {
-                          const x = 66 + (stepIdx / (path.length - 1)) * 560;
-                          const y = 192 - ((v - minV) / span) * 168;
-                          return `${x.toFixed(1)},${y.toFixed(1)}`;
-                        })
-                        .join(' ');
-                      return (
-                        <polyline
-                          key={pIdx}
-                          fill="none"
-                          stroke={colors[pIdx % colors.length]}
-                          strokeOpacity="0.7"
-                          strokeWidth="2"
-                          points={pts}
-                        />
-                      );
-                    })}
-                  </svg>
+                      )}
+                    </svg>
+
+                    {activeStep != null && (
+                      <div
+                        className="pointer-events-none absolute top-2 z-10 px-3 py-2 rounded-xl bg-light-inverse-surface text-light-inverse-on-surface shadow-lg border border-white/10 font-mono text-[11px] whitespace-nowrap"
+                        style={{
+                          left: activeX > 380 ? undefined : `${Math.min(72, Math.max(12, (activeX / 640) * 100 + 2))}%`,
+                          right: activeX > 380 ? `${Math.max(4, ((640 - activeX) / 640) * 100 + 2)}%` : undefined,
+                        }}
+                      >
+                        <div className="font-bold text-[11px] mb-1">
+                          {activeStep === 0 ? 'Start Equity' : `Trade +${activeStep} of ${pathLen - 1}`}
+                          <span className={`ml-2 ${Number(stepDeltaPct) >= 0 ? 'text-[#6FDD87]' : 'text-[#FFB4AB]'}`}>
+                            {Number(stepDeltaPct) >= 0 ? '+' : ''}{stepDeltaPct}%
+                          </span>
+                        </div>
+                        <div className="flex flex-col gap-0.5 text-[10px] opacity-90">
+                          <span>Best Path: <strong className="text-[#6FDD87]">${stepMax.toLocaleString('en-US', { maximumFractionDigits: 0 })}</strong></span>
+                          <span>Median: <strong>${stepMed.toLocaleString('en-US', { maximumFractionDigits: 0 })}</strong></span>
+                          <span>Worst Path: <strong className="text-[#FFB4AB]">${stepMin.toLocaleString('en-US', { maximumFractionDigits: 0 })}</strong></span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 );
               })()}
             </section>
