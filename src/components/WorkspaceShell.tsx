@@ -336,6 +336,34 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
           </div>
 
           <div className="flex items-center gap-gutter-sm">
+            {(() => {
+              const now = new Date();
+              const h = now.getUTCHours();
+              const m = String(now.getUTCMinutes()).padStart(2, '0');
+              const hh = String(h).padStart(2, '0');
+              let sessLabel = 'Asian';
+              let dotCls = 'bg-warning';
+              if (h >= 12 && h < 16) {
+                sessLabel = 'LDN / NY Overlap';
+                dotCls = 'bg-success';
+              } else if (h >= 7 && h < 12) {
+                sessLabel = 'London';
+                dotCls = 'bg-[#1D6FF2]';
+              } else if (h >= 16 && h < 21) {
+                sessLabel = 'New York';
+                dotCls = 'bg-success';
+              }
+              return (
+                <span
+                  title="Active Forex trading session (UTC)"
+                  className="hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-surface-container-low border border-light-outline-variant font-mono text-[11px] text-light-on-surface tabular-nums"
+                >
+                  <span className={`w-2 h-2 rounded-full ${dotCls}`} />
+                  <span className="font-semibold">{sessLabel}</span>
+                  <span className="text-light-on-surface-variant">{hh}:{m} UTC</span>
+                </span>
+              );
+            })()}
             {accounts.length > 0 && (
               <select
                 value={selectedAccountId}

@@ -38,7 +38,8 @@ function formatTradeRR(t: ApiTrade): string {
 }
 
 export const KilajoJournal: React.FC = () => {
-  const { trades, accounts, analytics, apiFetch, refreshAll } = useTrading();
+  const { trades, accounts, analytics, apiFetch, refreshAll, userId, selectedAccountId } = useTrading();
+  const [searchQuery, setSearchQuery] = useState('');
   const [pairFilter, setPairFilter] = useState('ALL');
   const [sessionFilter, setSessionFilter] = useState('ALL');
   const [sourceFilter, setSourceFilter] = useState('ALL');
@@ -63,13 +64,36 @@ export const KilajoJournal: React.FC = () => {
   const uniquePairs = useMemo(() => Array.from(new Set(trades.map((t) => t.symbol))), [trades]);
 
   const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return trades.filter((t) => {
       const matchPair = pairFilter === 'ALL' || t.symbol === pairFilter;
       const matchSession = sessionFilter === 'ALL' || t.session === sessionFilter;
       const matchSource = sourceFilter === 'ALL' || t.source === sourceFilter;
-      return matchPair && matchSession && matchSource;
+      const matchSearch =
+        !q ||
+        t.symbol.toLowerCase().includes(q) ||
+        (t.setup_name || '').toLowerCase().includes(q) ||
+        (t.mindset || '').toLowerCase().includes(q) ||
+        (t.notes || '').toLowerCase().includes(q) ||
+        (t.opened_at || '').toLowerCase().includes(q) ||
+        t.direction.toLowerCase().includes(q);
+      return matchPair && matchSession && matchSource && matchSearch;
     });
-  }, [trades, pairFilter, sessionFilter, sourceFilter]);
+  }, [trades, pairFilter, sessionFilter, sourceFilter, searchQuery]);
+
+  const handleQuickExportCsv = async () => {
+    const res = await fetch(`/api/reports/export?accountId=${encodeURIComponent(selectedAccountId)}`, {
+      headers: { 'X-User-Id': userId },
+    });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `kilajo-journal-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const handleDeleteTrade = async (id: string, symbol?: string) => {
     if (!window.confirm(`Delete trade${symbol ? ` (${symbol})` : ''} permanently?`)) {
@@ -145,6 +169,17 @@ export const KilajoJournal: React.FC = () => {
       {/* Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-gutter-md">
         <div className="flex flex-wrap items-center gap-gutter-sm">
+          <div className="relative">
+            <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[17px] text-light-on-surface-variant" aria-hidden="true">search</span>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search pair, setup, notes..."
+              aria-label="Search trades"
+              className="rounded-full pl-9 pr-4 py-2 w-52 sm:w-64 border-light-outline-variant bg-light-surface-container-lowest font-body text-[12px] text-light-on-surface shadow-sm"
+            />
+          </div>
           <select
             value={pairFilter}
             onChange={(e) => setPairFilter(e.target.value)}
@@ -180,17 +215,27 @@ export const KilajoJournal: React.FC = () => {
           </select>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setEditingTrade(null);
-            setLogModalOpen(true);
-          }}
-          className="inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-2 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg shadow-sm"
-        >
-          <span className="material-symbols-outlined text-title-md" aria-hidden="true">add</span>
-          <span>Log Manual Trade</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleQuickExportCsv()}
+            className="inline-flex items-center justify-center gap-1 px-4 py-2 rounded-full border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low font-label text-label-sm text-light-on-surface shadow-sm"
+          >
+            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">download</span>
+            <span>Export CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEditingTrade(null);
+              setLogModalOpen(true);
+            }}
+            className="inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-2 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg shadow-sm"
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">add</span>
+            <span>Log Manual Trade</span>
+          </button>
+        </div>
       </div>
 
       {/* Trade Ledger + Inspector */}
