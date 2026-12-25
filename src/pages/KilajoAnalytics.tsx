@@ -35,6 +35,7 @@ export const KilajoAnalytics: React.FC = () => {
   });
   const [chartMode, setChartMode] = useState<'equity' | 'drawdown'>('equity');
   const [stepView, setStepView] = useState<'cards' | 'table'>('table');
+  const [stepPage, setStepPage] = useState(1);
   const [mcHoverStep, setMcHoverStep] = useState<number | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [cursorHover, setCursorHover] = useState<{
@@ -179,6 +180,10 @@ export const KilajoAnalytics: React.FC = () => {
   const byTimeframe = data?.byTimeframe || [];
   const rDist = data?.rDistribution || [];
   const steps = data?.stepProgression || [];
+  const STEP_PAGE_SIZE = 10;
+  const totalStepPages = Math.max(1, Math.ceil(steps.length / STEP_PAGE_SIZE));
+  const safeStepPage = Math.min(stepPage, totalStepPages);
+  const pagedSteps = steps.slice((safeStepPage - 1) * STEP_PAGE_SIZE, safeStepPage * STEP_PAGE_SIZE);
   const [wrHover, setWrHover] = useState<{ x: number; y: number; step: number; wr: number; date: string; symbol: string } | null>(null);
 
   // Build SVG coordinates for Equity or Drawdown curve
@@ -2141,7 +2146,7 @@ export const KilajoAnalytics: React.FC = () => {
           </div>
         ) : stepView === 'cards' ? (
           <div className="p-gutter-lg grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-gutter-md">
-            {steps.map((st) => {
+            {pagedSteps.map((st) => {
               const isWin = st.netPnl > 0;
               const isLoss = st.netPnl < 0;
               const accentBorder = isWin
@@ -2248,7 +2253,7 @@ export const KilajoAnalytics: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline-variant">
-                {steps.map((st) => (
+                {pagedSteps.map((st) => (
                   <tr key={st.id} className="hover:bg-light-surface-container-low">
                     <td className="px-gutter-md py-2.5 font-mono text-mono-sm text-light-on-surface-variant">#{st.step}</td>
                     <td className="px-gutter-md py-2.5 font-mono text-[12px] text-light-on-surface-variant">{st.date}</td>
@@ -2270,6 +2275,35 @@ export const KilajoAnalytics: React.FC = () => {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {steps.length > STEP_PAGE_SIZE && (
+          <div className="px-gutter-lg py-3 border-t border-light-outline-variant bg-light-surface-container-low/50 flex flex-wrap items-center justify-between gap-2 text-[12px] font-mono">
+            <span className="text-light-on-surface-variant">
+              Showing {(safeStepPage - 1) * STEP_PAGE_SIZE + 1}–{Math.min(safeStepPage * STEP_PAGE_SIZE, steps.length)} of {steps.length} trades
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={safeStepPage <= 1}
+                onClick={() => setStepPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1 rounded-full border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container font-label text-[11px] disabled:opacity-40"
+              >
+                ← Prev
+              </button>
+              <span className="text-light-on-surface font-semibold">
+                Page {safeStepPage} / {totalStepPages}
+              </span>
+              <button
+                type="button"
+                disabled={safeStepPage >= totalStepPages}
+                onClick={() => setStepPage((p) => Math.min(totalStepPages, p + 1))}
+                className="px-3 py-1 rounded-full border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container font-label text-[11px] disabled:opacity-40"
+              >
+                Next →
+              </button>
+            </div>
           </div>
         )}
       </section>
