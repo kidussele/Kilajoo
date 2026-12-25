@@ -177,10 +177,12 @@ export const KilajoStrategies: React.FC = () => {
         .filter(Boolean)
         .join('\n');
 
+      const finalSetupName = setupName.trim() || selectedConcepts.slice(0, 2).join(' + ') || 'ICT Setup';
+
       await apiFetch(`/api/trades/${encodeURIComponent(selectedTradeId)}`, {
         method: 'PUT',
         body: JSON.stringify({
-          setupName: setupName || selectedConcepts.slice(0, 2).join(' + ') || 'ICT Setup',
+          setupName: finalSetupName,
           session,
           timeframe,
           notes: composedNotes,
@@ -189,8 +191,18 @@ export const KilajoStrategies: React.FC = () => {
         }),
       });
 
-      await refreshAll();
-      setSavedNotice('Concepts & detailed notes saved to trade ✓');
+      // Persist the recognized concept into your own saved library (non-sample)
+      await apiFetch('/api/strategies', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: finalSetupName,
+          category: 'Recognized',
+          description: entryReason || detailNotes.slice(0, 140) || `Bias: ${bias} • ${selectedConcepts.join(', ')}`,
+        }),
+      });
+
+      await Promise.all([loadTags(), refreshAll()]);
+      setSavedNotice('Recognized concept & trade notes saved ✓');
       window.setTimeout(() => setSavedNotice(null), 3000);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'Failed to save concept to trade.');
@@ -198,6 +210,14 @@ export const KilajoStrategies: React.FC = () => {
       setSavingToTrade(false);
     }
   };
+
+  const handleDeleteTag = async (id: string) => {
+    await apiFetch(`/api/strategies/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    await loadTags();
+  };
+
+  const savedUserTags = tags.filter((t) => t.is_system === 0);
+  const analyzedTrades = trades.filter((t) => Boolean((t.setup_name && t.setup_name.trim()) || (t.notes && t.notes.trim())));
 
   const handleAddTag = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -400,20 +420,84 @@ export const KilajoStrategies: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg">
         <article className="lg:col-span-7 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-gutter-md">
-          <h2 className="font-title text-title-lg text-light-on-surface">ICT &amp; Smart Money Concepts Library ({tags.length})</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
-            {tags.map((t) => (
-              <div key={t.id} className="p-gutter-sm rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-title text-label-lg text-light-on-surface">{t.name}</span>
-                  <span className="px-2 py-0.5 rounded-full bg-[#E6F0FF] text-[#1D6FF2] font-label text-[10px]">
-                    {t.category}
-                  </span>
-                </div>
-                <p className="font-body text-[12px] text-light-on-surface-variant">{t.description || 'Custom setup tag'}</p>
-              </div>
-            ))}
+          <div>
+            <h2 className="font-title text-title-lg text-light-on-surface">
+              My Saved Concepts &amp; Recognized Setups ({savedUserTags.length})
+            </h2>
+            <p className="font-body text-[12px] text-light-on-surface-variant">
+              Only concepts you recognized with AI or added manually — sample templates removed.
+            </p>
           </div>
+
+          {savedUserTags.length === 0 ? (
+            <div className="p-gutter-md rounded-xl bg-light-surface-container-low text-center font-body text-body-sm text-light-on-surface-variant">
+              No saved concepts yet. Detect a concept above and click Save to add it here.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+              {savedUserTags.map((t) => (
+                <div key={t.id} className="p-gutter-sm rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-title text-label-lg text-light-on-surface truncate">{t.name}</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="px-2 py-0.5 rounded-full bg-[#E6F0FF] text-[#1D6FF2] font-label text-[10px]">
+                        {t.category}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteTag(t.id)}
+                        aria-label={`Delete ${t.name}`}
+                        className="text-light-error hover:opacity-75 text-[12px] font-bold px-1"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+                  <p className="font-body text-[12px] text-light-on-surface-variant">{t.description || 'Saved setup'}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Analyzed Trades with Saved Concept Notes */}
+          {analyzedTrades.length > 0 && (
+            <div className="pt-3 border-t border-light-outline-variant flex flex-col gap-2">
+              <h3 className="font-title text-title-md text-light-on-surface">
+                Saved Trade Analyses ({analyzedTrades.length})
+              </h3>
+              <div className="flex flex-col gap-2">
+                {analyzedTrades.map((tr) => (
+                  <div key={tr.id} className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[12px] font-bold text-light-on-surface">
+                          {tr.symbol} {tr.direction}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-[#E6F0FF] text-[#1D6FF2] font-label text-[10px] font-semibold">
+                          {tr.setup_name || 'Setup'}
+                        </span>
+                        <span className="font-mono text-[11px] text-light-on-surface-variant">
+                          {tr.opened_at.slice(0, 10)} • {tr.session} • {tr.timeframe}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectTrade(tr.id)}
+                        className="px-2.5 py-0.5 rounded-full border border-light-outline-variant bg-light-surface-container-lowest font-label text-[11px] text-light-primary hover:bg-light-surface-container"
+                      >
+                        Edit
+                      </button>
+                    </div>
+                    {tr.notes && (
+                      <p className="font-body text-[12px] text-light-on-surface-variant whitespace-pre-line">
+                        {tr.notes}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </article>
 
         <div className="lg:col-span-5 flex flex-col gap-gutter-lg">

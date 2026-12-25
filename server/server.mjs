@@ -1095,12 +1095,30 @@ If a concept is not clearly visible on the chart, do NOT invent it — leave con
     if (method === 'POST' && pathname === '/api/strategies') {
       const { name, category = 'Custom', description = '' } = body;
       if (!name) return sendJson(res, 400, { error: 'Strategy tag name is required' });
+      const cleanName = String(name).trim();
+      const existingTag = await db.get(
+        'SELECT * FROM strategy_tags WHERE user_id = ? AND name = ?',
+        [userId, cleanName]
+      );
+      if (existingTag) {
+        await db.run(
+          'UPDATE strategy_tags SET category = ?, description = ?, is_system = 0 WHERE id = ? AND user_id = ?',
+          [String(category), String(description || existingTag.description || ''), existingTag.id, userId]
+        );
+        return sendJson(res, 200, { tag: await db.get('SELECT * FROM strategy_tags WHERE id = ?', [existingTag.id]) });
+      }
       const id = `tag_${crypto.randomBytes(6).toString('hex')}`;
       await db.run(
         'INSERT INTO strategy_tags (id, user_id, name, category, description, is_system) VALUES (?, ?, ?, ?, ?, 0)',
-        [id, userId, String(name).trim(), String(category), String(description)]
+        [id, userId, cleanName, String(category), String(description)]
       );
       return sendJson(res, 201, { tag: await db.get('SELECT * FROM strategy_tags WHERE id = ?', [id]) });
+    }
+
+    const tagDelMatch = pathname.match(/^\/api\/strategies\/([^/]+)$/);
+    if (method === 'DELETE' && tagDelMatch) {
+      await db.run('DELETE FROM strategy_tags WHERE id = ? AND user_id = ?', [tagDelMatch[1], userId]);
+      return sendJson(res, 200, { ok: true });
     }
 
     if (method === 'GET' && pathname === '/api/psychology') {
