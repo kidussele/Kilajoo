@@ -34,7 +34,8 @@ export const KilajoAnalytics: React.FC = () => {
     return { year: d.getUTCFullYear(), month: d.getUTCMonth() };
   });
   const [chartMode, setChartMode] = useState<'equity' | 'drawdown'>('equity');
-  const [stepView, setStepView] = useState<'cards' | 'table'>('cards');
+  const [stepView, setStepView] = useState<'cards' | 'table'>('table');
+  const [copiedSummary, setCopiedSummary] = useState(false);
   const [cursorHover, setCursorHover] = useState<{
     x: number;
     y: number;
@@ -316,6 +317,162 @@ export const KilajoAnalytics: React.FC = () => {
           </select>
         </div>
       </div>
+
+      {/* Performance Summary & Personalized Advice */}
+      {s && s.totalTrades > 0 && (() => {
+        const disc = behavioral?.disciplineScore ?? 75;
+        const pf = s.profitFactor;
+        const rawGradeScore =
+          (pf >= 2 ? 30 : pf >= 1.5 ? 24 : pf >= 1.1 ? 16 : 6) +
+          (s.winRate >= 55 ? 20 : s.winRate >= 45 ? 14 : 8) +
+          ((s.sqn ?? 0) >= 2.5 ? 20 : (s.sqn ?? 0) >= 1.5 ? 14 : 8) +
+          (disc >= 80 ? 20 : disc >= 60 ? 14 : 8) +
+          (s.maxDrawdownPct <= 3 ? 10 : s.maxDrawdownPct <= 6 ? 7 : 3);
+        const grade =
+          rawGradeScore >= 88 ? 'A+' : rawGradeScore >= 76 ? 'A' : rawGradeScore >= 62 ? 'B' : rawGradeScore >= 48 ? 'C' : 'D';
+        const gradeCls =
+          grade === 'A+' || grade === 'A'
+            ? 'bg-success-container text-on-success-container border-success/30'
+            : grade === 'B'
+            ? 'bg-[#E6F0FF] text-[#1D6FF2] border-[#1D6FF2]/30'
+            : 'bg-warning-container text-on-warning-container border-warning/30';
+
+        const strengths: string[] = [];
+        const leaks: string[] = [];
+        const advice: string[] = [];
+
+        if (byPair[0] && byPair[0].netPnl > 0) {
+          strengths.push(`${byPair[0].key} is your top pair (+$${byPair[0].netPnl.toFixed(2)}, ${byPair[0].winRate}% WR).`);
+        }
+        if (bySession[0] && bySession[0].netPnl > 0) {
+          strengths.push(`${bySession[0].key} session leads profitability (+$${bySession[0].netPnl.toFixed(2)}).`);
+        }
+        if (s.avgWinLossRatio >= 1.5) {
+          strengths.push(`Strong payoff ratio of ${s.avgWinLossRatio}:1 (avg win $${s.avgWin} vs loss $${s.avgLoss}).`);
+        }
+        if ((riskIntel?.slCoveragePct ?? 0) >= 95) {
+          strengths.push(`High Stop Loss discipline (${riskIntel?.slCoveragePct}% of trades protected).`);
+        }
+        if (strengths.length === 0) {
+          strengths.push(`Completed ${s.totalTrades} recorded trade(s) — consistent journaling builds actionable edge.`);
+        }
+
+        const worstDayItem = [...byDay].sort((a, b) => a.netPnl - b.netPnl)[0];
+        if (worstDayItem && worstDayItem.netPnl < 0) {
+          leaks.push(`${worstDayItem.key} is your weakest day (-$${Math.abs(worstDayItem.netPnl).toFixed(2)}, ${worstDayItem.winRate}% WR).`);
+        }
+        if (bySession.length > 1 && bySession[bySession.length - 1].netPnl < 0) {
+          const ws = bySession[bySession.length - 1];
+          leaks.push(`${ws.key} session is negative (-$${Math.abs(ws.netPnl).toFixed(2)}).`);
+        }
+        if ((data?.feeBreakdown?.feeDragPct ?? 0) > 10) {
+          leaks.push(`Fees consume ${data?.feeBreakdown?.feeDragPct}% of gross wins ($${Math.abs(data?.feeBreakdown?.totalFees ?? 0).toFixed(2)}).`);
+        }
+        if ((behavioral?.revengeTrades ?? 0) > 0) {
+          leaks.push(`${behavioral?.revengeTrades} revenge-window trade(s) opened ≤15m after a loss.`);
+        }
+        if ((riskIntel?.noSlCount ?? 0) > 0) {
+          leaks.push(`${riskIntel?.noSlCount} trade(s) entered without a Stop Loss.`);
+        }
+        if ((s.avgLossHoldingMinutes ?? 0) > (s.avgWinHoldingMinutes ?? 0) && s.losingTrades > 0) {
+          leaks.push(`Losers held longer (${s.avgLossHoldingMinutes}m) than winners (${s.avgWinHoldingMinutes}m).`);
+        }
+        if (leaks.length === 0) {
+          leaks.push('No major execution or fee leaks detected in the current sample.');
+        }
+
+        if (s.currentLossStreak >= 2) {
+          advice.push(`Cut risk per trade by 50% until you break your ${s.currentLossStreak}-trade loss streak.`);
+        }
+        if (data?.rBenchmark && data.rBenchmark.fixed2R > data.rBenchmark.actualTotalR + 1) {
+          advice.push(`Fixed 2R TP (+${data.rBenchmark.fixed2R}R) outperforms actual (+${data.rBenchmark.actualTotalR}R) — test letting winners run to 2R.`);
+        }
+        if ((s.consistencyRulePct ?? 0) > 40) {
+          advice.push(`Consistency Rule is ${s.consistencyRulePct}% (>40%). Spread profits across more trading days for prop compliance.`);
+        }
+        if ((behavioral?.revengeTrades ?? 0) > 0 || (behavioral?.overtradingDays ?? 0) > 0) {
+          advice.push('Enforce a mandatory 15-minute cooldown after every loss and cap daily executions at 3 trades.');
+        }
+        if (bySession[0] && bySession[0].netPnl > 0) {
+          advice.push(`Focus primary volume in ${bySession[0].key} session and reduce size during weaker sessions.`);
+        }
+        if (advice.length < 2) {
+          advice.push('Continue tagging every trade with ICT/SMC setups and mindset notes so edge statistics stay sharp.');
+        }
+
+        const summarySentence = `Across ${s.totalTrades} closed trade(s), you generated ${s.netPnl >= 0 ? '+' : '-'}$${Math.abs(s.netPnl).toFixed(2)} (${s.returnPct >= 0 ? '+' : ''}${s.returnPct}%) with a ${s.winRate}% win rate, ${s.profitFactor} profit factor, ${s.avgR >= 0 ? '+' : ''}${s.avgR}R expectancy, and -${s.maxDrawdownPct}% max drawdown.`;
+
+        const handleCopySummary = () => {
+          const text = [
+            `KILAJO Performance Summary (Grade: ${grade})`,
+            summarySentence,
+            '',
+            'What Makes You Profitable:',
+            ...strengths.map((x) => `- ${x}`),
+            '',
+            'What Costs You Money:',
+            ...leaks.map((x) => `- ${x}`),
+            '',
+            'Personalized Advice:',
+            ...advice.map((x, idx) => `${idx + 1}. ${x}`),
+          ].join('\n');
+          void navigator.clipboard.writeText(text);
+          setCopiedSummary(true);
+          window.setTimeout(() => setCopiedSummary(false), 2000);
+        };
+
+        return (
+          <section className="p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-gutter-md">
+            <div className="flex flex-wrap items-start justify-between gap-gutter-sm">
+              <div className="flex items-start gap-3">
+                <span className={`px-3.5 py-2 rounded-2xl border font-display text-headline-md font-extrabold shrink-0 ${gradeCls}`}>
+                  {grade}
+                </span>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-title text-title-lg text-light-on-surface">Performance Summary &amp; Coaching Advice</h2>
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#E6F0FF] text-[#1D6FF2] font-label text-[10px] font-semibold">
+                      {riskIntel?.sampleConfidence ?? 'Low'} Confidence ({s.totalTrades} trades)
+                    </span>
+                  </div>
+                  <p className="font-body text-body-sm text-light-on-surface-variant mt-1">{summarySentence}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopySummary}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container font-label text-[11px] text-light-on-surface shrink-0"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">content_copy</span>
+                <span>{copiedSummary ? 'Copied ✓' : 'Copy Summary'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-gutter-md">
+              <div className="p-4 rounded-xl bg-success-container/30 border border-success/25 flex flex-col gap-2">
+                <span className="font-label text-[11px] font-bold text-success uppercase">What Makes You Profitable</span>
+                <ul className="list-disc pl-4 space-y-1 font-body text-[12px] text-light-on-surface">
+                  {strengths.map((item) => <li key={item}>{item}</li>)}
+                </ul>
+              </div>
+
+              <div className="p-4 rounded-xl bg-light-error-container/30 border border-light-error/25 flex flex-col gap-2">
+                <span className="font-label text-[11px] font-bold text-light-error uppercase">What Costs You Money</span>
+                <ul className="list-disc pl-4 space-y-1 font-body text-[12px] text-light-on-surface">
+                  {leaks.map((item) => <li key={item}>{item}</li>)}
+                </ul>
+              </div>
+
+              <div className="p-4 rounded-xl bg-[#E6F0FF]/55 dark:bg-[#1A2B4C] border border-[#1D6FF2]/25 flex flex-col gap-2">
+                <span className="font-label text-[11px] font-bold text-light-primary uppercase">Personalized Advice</span>
+                <ol className="list-decimal pl-4 space-y-1 font-body text-[12px] text-light-on-surface">
+                  {advice.slice(0, 4).map((item) => <li key={item}>{item}</li>)}
+                </ol>
+              </div>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* 8-Card Comprehensive KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-md">
