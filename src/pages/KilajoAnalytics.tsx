@@ -38,6 +38,29 @@ export const KilajoAnalytics: React.FC = () => {
   const [stepPage, setStepPage] = useState(1);
   const [mcHoverStep, setMcHoverStep] = useState<number | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [qaInput, setQaInput] = useState('');
+  const [qaBusy, setQaBusy] = useState(false);
+  const [qaError, setQaError] = useState<string | null>(null);
+  const [qaHistory, setQaHistory] = useState<Array<{ q: string; a: string }>>([]);
+
+  const handleAskCoach = async (customQ?: string) => {
+    const q = (customQ ?? qaInput).trim();
+    if (!q || qaBusy) return;
+    setQaBusy(true);
+    setQaError(null);
+    try {
+      const res = await apiFetch<{ ok: boolean; answer: string }>('/api/analytics/ask', {
+        method: 'POST',
+        body: JSON.stringify({ question: q, accountId: accountFilter }),
+      });
+      setQaHistory((prev) => [{ q, a: res.answer }, ...prev]);
+      if (!customQ) setQaInput('');
+    } catch (err) {
+      setQaError(err instanceof Error ? err.message : 'Failed to reach AI Coach.');
+    } finally {
+      setQaBusy(false);
+    }
+  };
   const [cursorHover, setCursorHover] = useState<{
     x: number;
     y: number;
@@ -1400,6 +1423,84 @@ export const KilajoAnalytics: React.FC = () => {
           </div>
         </section>
       )}
+
+      {/* AI Trade Q&A Chat */}
+      <section id="ai-qa-chat" className="p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-gutter-md">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-title text-title-lg text-light-on-surface flex items-center gap-2">
+              <span className="material-symbols-outlined text-light-primary text-[22px]" aria-hidden="true">forum</span>
+              <span>AI Trade Q&amp;A Coach</span>
+            </h2>
+            <p className="font-body text-[12px] text-light-on-surface-variant">
+              Ask any question about your own recorded trades — grounded strictly in your real stats
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            'What is my biggest leak right now?',
+            'Compare my LONG vs SHORT performance',
+            'Which session should I focus on?',
+            'How can I improve my R-multiple?',
+          ].map((starter) => (
+            <button
+              key={starter}
+              type="button"
+              disabled={qaBusy}
+              onClick={() => void handleAskCoach(starter)}
+              className="px-3 py-1 rounded-full bg-light-surface-container-low hover:bg-light-surface-container border border-light-outline-variant font-label text-[11px] text-light-on-surface transition-colors disabled:opacity-50"
+            >
+              {starter}
+            </button>
+          ))}
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleAskCoach();
+          }}
+          className="flex flex-col sm:flex-row gap-2"
+        >
+          <input
+            type="text"
+            value={qaInput}
+            onChange={(e) => setQaInput(e.target.value)}
+            placeholder="Ask about your pairs, sessions, win rate, mistakes, or prop rules..."
+            className="flex-1 rounded-full px-4 py-2 border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
+          />
+          <button
+            type="submit"
+            disabled={qaBusy || !qaInput.trim()}
+            className="px-5 py-2 rounded-full bg-light-primary hover:bg-light-primary-container text-white font-label text-label-sm disabled:opacity-60 shrink-0"
+          >
+            {qaBusy ? 'Analyzing...' : 'Ask AI Coach'}
+          </button>
+        </form>
+
+        {qaError && (
+          <div className="p-3 rounded-xl bg-warning-container text-on-warning-container font-body text-[12px]">
+            {qaError}
+          </div>
+        )}
+
+        {qaHistory.length > 0 && (
+          <div className="flex flex-col gap-2.5 max-h-96 overflow-y-auto pr-1">
+            {qaHistory.map((item, idx) => (
+              <div key={idx} className="p-3.5 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1.5">
+                <p className="font-label text-[12px] font-bold text-light-primary">
+                  Q: {item.q}
+                </p>
+                <p className="font-body text-[13px] text-light-on-surface whitespace-pre-line leading-relaxed">
+                  {item.a}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* Behavioral Intelligence */}
       {behavioral && (

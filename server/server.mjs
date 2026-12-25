@@ -1129,6 +1129,108 @@ Return ONLY valid JSON (no markdown fences) with this exact schema:
       }
     }
 
+    // =========================================================================
+    // AI TRADE Q&A COACH (Grounded strictly in user's recorded trades)
+    // =========================================================================
+    if (method === 'POST' && pathname === '/api/analytics/ask') {
+      const question = String(body.question || '').trim();
+      if (!question) return sendJson(res, 400, { error: 'Question is required' });
+      const accountIdFilter = body.accountId ? String(body.accountId) : 'ALL';
+
+      const apiKey = process.env.GEMINI_API_KEY || '';
+      if (!apiKey) {
+        return sendJson(res, 503, {
+          error: 'GEMINI_API_KEY is not configured yet. Add GEMINI_API_KEY to Vercel/.env to use AI Trade Q&A.',
+        });
+      }
+
+      let sql = 'SELECT * FROM trades WHERE user_id = ?';
+      const params = [userId];
+      if (accountIdFilter && accountIdFilter !== 'ALL') {
+        sql += ' AND account_id = ?';
+        params.push(accountIdFilter);
+      }
+      const userTrades = await db.all(sql, params);
+      const userAccounts = await db.all(
+        accountIdFilter !== 'ALL'
+          ? 'SELECT * FROM trading_accounts WHERE user_id = ? AND id = ?'
+          : 'SELECT * FROM trading_accounts WHERE user_id = ?',
+        accountIdFilter !== 'ALL' ? [userId, accountIdFilter] : [userId]
+      );
+      const startingBalance =
+        userAccounts.length > 0
+          ? userAccounts.reduce((s, a) => s + Number(a.initial_balance || 0), 0) || 100000
+          : 100000;
+
+      const stats = computeAnalytics(userTrades, startingBalance);
+      const recentCompact = userTrades
+        .slice(0, 20)
+        .map(
+          (t) =>
+            `${(t.opened_at || '').slice(0, 10)} ${t.symbol} ${t.direction} ${t.session} ${t.timeframe} lots=${t.volume} pnl=${t.net_pnl} R=${t.r_multiple} setup=${t.setup_name || 'Untagged'} mindset=${t.mindset || 'Calm'} SL=${t.stop_loss || 'none'} TP=${t.take_profit || 'none'}`
+        )
+        .join('\n');
+
+      const prompt = `You are KILAJO's quantitative Forex trading coach.
+Answer the trader's question strictly using ONLY the real trading data provided below.
+Cite exact numbers from the data. Never invent trades or stats. Keep your answer clear, structured, concise, and actionable (max 220 words).
+
+SUMMARY STATS:
+${JSON.stringify(stats.summary)}
+
+BY PAIR: ${JSON.stringify(stats.byPair)}
+BY SESSION: ${JSON.stringify(stats.bySession)}
+BY DIRECTION: ${JSON.stringify(stats.byDirection)}
+BY DAY: ${JSON.stringify(stats.byDayOfWeek)}
+BY SETUP: ${JSON.stringify(stats.bySetupDetailed)}
+RISK INTEL: ${JSON.stringify(stats.riskIntelligence)}
+BEHAVIORAL: ${JSON.stringify(stats.behavioral)}
+FEE BREAKDOWN: ${JSON.stringify(stats.feeBreakdown)}
+R BENCHMARK: ${JSON.stringify(stats.rBenchmark)}
+
+RECENT TRADES (up to 20):
+${recentCompact || 'No trades recorded yet.'}
+
+TRADER QUESTION: ${question}`;
+
+      try {
+        const models = ['gemini-3.8-flash', 'gemini-3.8-flash-lite', 'gemini-2.5-flash'];
+        const payloadBody = JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.25, maxOutputTokens: 2048 },
+        });
+        let aiRes = null;
+        let modelUsed = models[0];
+        let lastErr = '';
+        for (const model of models) {
+          modelUsed = model;
+          aiRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: payloadBody,
+            }
+          );
+          if (aiRes.ok) break;
+          lastErr = await aiRes.text().catch(() => '');
+          if (![404, 429, 500, 503].includes(aiRes.status)) break;
+        }
+        if (!aiRes || !aiRes.ok) {
+          return sendJson(res, 502, {
+            error: `AI Coach temporarily busy (${aiRes ? aiRes.status : 502}). Please try again shortly. ${lastErr.slice(0, 120)}`,
+          });
+        }
+        const aiJson = await aiRes.json();
+        const answer = aiJson?.candidates?.[0]?.content?.parts?.[0]?.text || 'No response generated.';
+        return sendJson(res, 200, { ok: true, answer, modelUsed });
+      } catch (err) {
+        return sendJson(res, 502, {
+          error: `AI Coach error: ${err instanceof Error ? err.message : String(err)}`,
+        });
+      }
+    }
+
     if (method === 'POST' && pathname === '/api/strategies') {
       const { name, category = 'Custom', description = '' } = body;
       if (!name) return sendJson(res, 400, { error: 'Strategy tag name is required' });
