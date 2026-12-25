@@ -15,7 +15,7 @@ export const LandingWebsite: React.FC = () => {
   const lots = riskAmount / (Math.max(0.1, pips) * 10);
 
   return (
-      <div className="min-h-screen flex flex-col bg-light-surface text-light-on-surface font-body antialiased overflow-x-hidden">
+      <div className="min-h-screen flex flex-col bg-light-surface text-light-on-surface font-body antialiased overflow-x-clip">
         {/* Sticky Site Header */}
         <header className="sticky top-0 z-40 bg-light-surface-container-lowest border-b border-light-outline-variant">
           <div className="max-w-7xl mx-auto px-gutter-md lg:px-page-margin h-16 flex items-center justify-between gap-gutter-lg">

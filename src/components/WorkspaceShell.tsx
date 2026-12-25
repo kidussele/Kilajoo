@@ -61,6 +61,12 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   children,
 }) => {
   const [syncing, setSyncing] = useState(false);
+  const [nowUtc, setNowUtc] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowUtc(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
@@ -302,7 +308,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       )}
 
       {/* Main Shell */}
-      <div className="flex-1 min-w-0 flex flex-col pb-20 lg:pb-0 overflow-x-hidden">
+      <div className="flex-1 min-w-0 flex flex-col pb-20 lg:pb-0 overflow-x-clip">
         <header className="sticky top-0 z-30 h-16 bg-light-surface-container-lowest/90 dark:bg-[#0F1A30]/95 backdrop-blur-md border-b border-light-outline-variant dark:border-[#27375A] px-gutter-md md:px-gutter-lg flex items-center justify-between gap-gutter-sm">
           <div className="flex items-center gap-gutter-sm min-w-0">
             <button
@@ -337,9 +343,9 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
 
           <div className="flex items-center gap-gutter-sm">
             {(() => {
-              const now = new Date();
-              const h = now.getUTCHours();
-              const m = String(now.getUTCMinutes()).padStart(2, '0');
+              const h = nowUtc.getUTCHours();
+              const m = String(nowUtc.getUTCMinutes()).padStart(2, '0');
+              const s = String(nowUtc.getUTCSeconds()).padStart(2, '0');
               const hh = String(h).padStart(2, '0');
               let sessLabel = 'Asian';
               let dotCls = 'bg-warning';
@@ -360,7 +366,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                 >
                   <span className={`w-2 h-2 rounded-full ${dotCls}`} />
                   <span className="font-semibold">{sessLabel}</span>
-                  <span className="text-light-on-surface-variant">{hh}:{m} UTC</span>
+                  <span className="text-light-on-surface-variant">{hh}:{m}:{s} UTC</span>
                 </span>
               );
             })()}
