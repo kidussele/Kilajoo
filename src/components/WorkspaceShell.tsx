@@ -302,7 +302,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       )}
 
       {/* Main Shell */}
-      <div className="flex-1 min-w-0 flex flex-col pb-16 lg:pb-0">
+      <div className="flex-1 min-w-0 flex flex-col pb-20 lg:pb-0 overflow-x-hidden">
         <header className="sticky top-0 z-30 h-16 bg-light-surface-container-lowest/90 dark:bg-[#0F1A30]/95 backdrop-blur-md border-b border-light-outline-variant dark:border-[#27375A] px-gutter-md md:px-gutter-lg flex items-center justify-between gap-gutter-sm">
           <div className="flex items-center gap-gutter-sm min-w-0">
             <button
@@ -375,7 +375,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
             <button
               type="button"
               onClick={handleSync}
-              className="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-2 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-light-primary-container"
+              className="inline-flex items-center justify-center gap-gutter-xs px-3 sm:px-gutter-md py-2 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-light-primary-container"
             >
               <span
                 className={`material-symbols-outlined text-title-md ${syncing ? 'animate-spin' : ''}`}
@@ -387,6 +387,32 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
             </button>
           </div>
         </header>
+
+        {/* Mobile/Tablet Account Switcher & Equity Strip */}
+        {(accounts.length > 0 || totalEquity > 0) && (
+          <div className="md:hidden px-gutter-md py-2 bg-light-surface-container-lowest/70 dark:bg-[#0F1A30]/80 border-b border-light-outline-variant flex items-center justify-between gap-2">
+            {accounts.length > 0 ? (
+              <select
+                value={selectedAccountId}
+                onChange={(e) => setSelectedAccountId(e.target.value)}
+                aria-label="Filter workspace by trading account"
+                className="flex-1 min-w-0 rounded-full px-3 py-1 text-[12px] border-light-outline-variant bg-light-surface-container-low font-label text-light-on-surface truncate"
+              >
+                <option value="ALL">All Accounts ({accounts.length})</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.label} (#{a.account_number})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span />
+            )}
+            <span className="sm:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container-low border border-light-outline-variant font-mono text-[11px] text-success font-semibold shrink-0 tabular-nums">
+              ${totalEquity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </span>
+          </div>
+        )}
 
         <main className="flex-1 p-gutter-md md:p-gutter-lg lg:p-gutter-xl max-w-7xl w-full mx-auto flex flex-col gap-gutter-lg">
           {children}

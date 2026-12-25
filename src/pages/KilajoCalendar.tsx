@@ -305,9 +305,9 @@ export const KilajoCalendar: React.FC = () => {
           </div>
 
           {/* Weekday Headers */}
-          <div className="grid grid-cols-7 lg:grid-cols-8 gap-1.5">
+          <div className="grid grid-cols-7 lg:grid-cols-8 gap-1 sm:gap-1.5">
             {WEEKDAYS.map((wd) => (
-              <div key={wd} className="text-center font-label text-[11px] font-semibold text-light-on-surface-variant uppercase py-1">
+              <div key={wd} className="text-center font-label text-[10px] sm:text-[11px] font-semibold text-light-on-surface-variant uppercase py-1">
                 {wd}
               </div>
             ))}
@@ -317,12 +317,12 @@ export const KilajoCalendar: React.FC = () => {
           </div>
 
           {/* Calendar Rows */}
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1 sm:gap-1.5">
             {weeks.map((wk, wIdx) => (
-              <div key={wIdx} className="grid grid-cols-7 lg:grid-cols-8 gap-1.5">
+              <div key={wIdx} className="grid grid-cols-7 lg:grid-cols-8 gap-1 sm:gap-1.5">
                 {wk.cells.map((cell, cIdx) => {
                   if (!cell.dateStr || !cell.dayNum) {
-                    return <div key={cIdx} className="min-h-[78px] rounded-xl bg-light-surface-container-low/40" />;
+                    return <div key={cIdx} className="min-h-[56px] sm:min-h-[78px] rounded-xl bg-light-surface-container-low/40" />;
                   }
 
                   const info = dailyMap.get(cell.dateStr);
@@ -346,13 +346,13 @@ export const KilajoCalendar: React.FC = () => {
                       key={cell.dateStr}
                       type="button"
                       onClick={() => setSelectedDate(cell.dateStr!)}
-                      className={`min-h-[78px] p-2 rounded-xl border text-left flex flex-col justify-between transition-all ${cellBg} ${
+                      className={`min-h-[56px] sm:min-h-[78px] p-1 sm:p-2 rounded-xl border text-left flex flex-col justify-between transition-all ${cellBg} ${
                         isSelected ? 'ring-2 ring-light-primary shadow-sm' : ''
                       }`}
                     >
                       <div className="flex items-center justify-between w-full">
                         <span
-                          className={`font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded-md ${
+                          className={`font-mono text-[10px] sm:text-[11px] font-semibold px-1 sm:px-1.5 py-0.5 rounded-md ${
                             isToday
                               ? 'bg-light-primary text-white'
                               : 'text-light-on-surface-variant'
@@ -362,22 +362,22 @@ export const KilajoCalendar: React.FC = () => {
                         </span>
                         {hasNote && (
                           <span
-                            className="w-2 h-2 rounded-full bg-light-primary"
+                            className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-light-primary"
                             title="Daily note recorded"
                           />
                         )}
                       </div>
 
                       {info ? (
-                        <div className="mt-1">
+                        <div className="mt-0.5 sm:mt-1 min-w-0">
                           <p
-                            className={`font-mono text-[11px] sm:text-[12px] font-bold leading-tight tabular-nums ${
+                            className={`font-mono text-[10px] sm:text-[12px] font-bold leading-tight tabular-nums truncate ${
                               info.pnl >= 0 ? 'text-success' : 'text-light-error'
                             }`}
                           >
                             {info.pnl >= 0 ? '+' : '-'}${Math.abs(info.pnl).toFixed(0)}
                           </p>
-                          <span className="block font-mono text-[9px] text-light-on-surface-variant">
+                          <span className="hidden sm:block font-mono text-[9px] text-light-on-surface-variant">
                             {info.count} tr • {Math.round((info.wins / info.count) * 100)}%
                           </span>
                         </div>
