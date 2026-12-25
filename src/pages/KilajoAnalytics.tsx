@@ -1136,139 +1136,142 @@ export const KilajoAnalytics: React.FC = () => {
         </section>
       )}
 
-      {/* Day × Hour Trading Heatmap */}
-      {heatmap && heatmap.cells.length > 0 && (
-        <section id="trading-heatmap" className="p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-gutter-md overflow-x-auto">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-title text-title-md text-light-on-surface">Trading Heatmap (Day × Hour UTC)</h2>
-              <p className="font-body text-[12px] text-light-on-surface-variant">Identify your most profitable and weakest day/time windows</p>
-            </div>
-            <div className="flex items-center gap-3 text-[11px] font-label text-light-on-surface-variant">
-              <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-light-error/80" />Loss</span>
-              <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-light-surface-container" />No trades</span>
-              <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-success/80" />Profit</span>
-            </div>
-          </div>
-
-          <div className="min-w-[520px]">
-            <div className="grid grid-cols-7 gap-1.5 mb-1.5">
-              <div />
-              {heatmap.blocks.map((b) => (
-                <div key={b} className="text-center font-mono text-[10px] text-light-on-surface-variant font-semibold">
-                  {b}
+      {/* Day × Hour Trading Heatmap & Monte Carlo Simulation Side-by-Side */}
+      {((heatmap && heatmap.cells.length > 0) || monteCarlo) && (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-gutter-lg items-stretch">
+          {heatmap && heatmap.cells.length > 0 && (
+            <section id="trading-heatmap" className="p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col justify-between gap-gutter-md overflow-x-auto">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-title text-title-md text-light-on-surface">Trading Heatmap (Day × Hour UTC)</h2>
+                  <p className="font-body text-[12px] text-light-on-surface-variant">Best &amp; weakest day/time windows</p>
                 </div>
-              ))}
-            </div>
-            <div className="flex flex-col gap-1.5">
-              {heatmap.days.map((d) => (
-                <div key={d} className="grid grid-cols-7 gap-1.5 items-center">
-                  <span className="font-label text-[11px] font-semibold text-light-on-surface-variant">{d}</span>
-                  {heatmap.blocks.map((b) => {
-                    const cell = heatmap.cells.find((c) => c.day === d && c.block === b);
-                    const has = cell && cell.trades > 0;
-                    const bg = !has
-                      ? 'bg-light-surface-container-low text-light-on-surface-variant/40'
-                      : cell.netPnl > 0
-                      ? 'bg-success-container text-on-success-container border border-success/30'
-                      : cell.netPnl < 0
-                      ? 'bg-light-error-container text-light-on-error-container border border-light-error/30'
-                      : 'bg-warning-container text-on-warning-container';
-                    return (
-                      <div
-                        key={b}
-                        title={
-                          has
-                            ? `${d} ${b} UTC: ${cell.netPnl >= 0 ? '+' : '-'}$${Math.abs(cell.netPnl).toFixed(2)} (${cell.trades} trades, ${cell.winRate}% WR)`
-                            : `${d} ${b} UTC: No trades`
-                        }
-                        className={`h-10 rounded-lg flex flex-col items-center justify-center font-mono text-[10px] font-semibold ${bg}`}
-                      >
-                        {has ? (
-                          <>
-                            <span>{cell.netPnl >= 0 ? '+' : '-'}${Math.abs(cell.netPnl).toFixed(0)}</span>
-                            <span className="text-[9px] opacity-75">{cell.trades}tr</span>
-                          </>
-                        ) : (
-                          '—'
-                        )}
-                      </div>
-                    );
-                  })}
+                <div className="flex items-center gap-2.5 text-[11px] font-label text-light-on-surface-variant">
+                  <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-light-error/80" />Loss</span>
+                  <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-light-surface-container" />None</span>
+                  <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-success/80" />Profit</span>
                 </div>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
+              </div>
 
-      {/* Monte Carlo Simulation */}
-      {monteCarlo && (
-        <section id="monte-carlo" className="p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-gutter-md">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-title text-title-md text-light-on-surface">
-                Monte Carlo Equity Simulation ({monteCarlo.simulations} runs × {monteCarlo.horizonTrades} trades)
-              </h2>
-              <p className="font-body text-[12px] text-light-on-surface-variant">
-                Bootstrap projection from your historical trades — statistical estimate, not a guarantee
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-              <span className="px-2.5 py-1 rounded-full bg-light-error-container text-light-on-error-container">
-                P10: ${monteCarlo.p10Equity.toLocaleString('en-US')}
-              </span>
-              <span className="px-2.5 py-1 rounded-full bg-[#E6F0FF] text-[#1D6FF2] font-bold">
-                Median: ${monteCarlo.medianEndingEquity.toLocaleString('en-US')}
-              </span>
-              <span className="px-2.5 py-1 rounded-full bg-success-container text-on-success-container">
-                P90: ${monteCarlo.p90Equity.toLocaleString('en-US')}
-              </span>
-            </div>
-          </div>
+              <div className="min-w-[380px]">
+                <div className="grid grid-cols-7 gap-1 mb-1">
+                  <div />
+                  {heatmap.blocks.map((b) => (
+                    <div key={b} className="text-center font-mono text-[10px] text-light-on-surface-variant font-semibold">
+                      {b}
+                    </div>
+                  ))}
+                </div>
+                <div className="flex flex-col gap-1">
+                  {heatmap.days.map((d) => (
+                    <div key={d} className="grid grid-cols-7 gap-1 items-center">
+                      <span className="font-label text-[11px] font-semibold text-light-on-surface-variant">{d}</span>
+                      {heatmap.blocks.map((b) => {
+                        const cell = heatmap.cells.find((c) => c.day === d && c.block === b);
+                        const has = cell && cell.trades > 0;
+                        const bg = !has
+                          ? 'bg-light-surface-container-low text-light-on-surface-variant/40'
+                          : cell.netPnl > 0
+                          ? 'bg-success-container text-on-success-container border border-success/30'
+                          : cell.netPnl < 0
+                          ? 'bg-light-error-container text-light-on-error-container border border-light-error/30'
+                          : 'bg-warning-container text-on-warning-container';
+                        return (
+                          <div
+                            key={b}
+                            title={
+                              has
+                                ? `${d} ${b} UTC: ${cell.netPnl >= 0 ? '+' : '-'}$${Math.abs(cell.netPnl).toFixed(2)} (${cell.trades} trades, ${cell.winRate}% WR)`
+                                : `${d} ${b} UTC: No trades`
+                            }
+                            className={`h-9 rounded-lg flex flex-col items-center justify-center font-mono text-[9px] font-semibold leading-tight ${bg}`}
+                          >
+                            {has ? (
+                              <>
+                                <span>{cell.netPnl >= 0 ? '+' : '-'}${Math.abs(cell.netPnl).toFixed(0)}</span>
+                                <span className="text-[8px] opacity-75">{cell.trades}tr</span>
+                              </>
+                            ) : (
+                              '—'
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
+          )}
 
-          {(() => {
-            const allVals = monteCarlo.samplePaths.flat();
-            const minV = Math.min(...allVals);
-            const maxV = Math.max(...allVals);
-            const span = Math.max(1, maxV - minV);
-            const colors = ['#6366F1', '#1D6FF2', '#0EA96B', '#F59E0B', '#EC4899', '#14B8A6', '#8B5CF6', '#3B82F6'];
-            return (
-              <svg viewBox="0 0 640 165" className="w-full h-48" role="img" aria-label="Monte Carlo equity simulation paths">
-                {[24, 86, 148].map((y, idx) => {
-                  const val = idx === 0 ? maxV : idx === 1 ? minV + span * 0.5 : minV;
-                  return (
-                    <g key={y}>
-                      <text x="4" y={y + 4} fill="#64748B" fontSize="10" fontFamily="Red Hat Mono, monospace">
-                        ${val.toLocaleString('en-US', { maximumFractionDigits: 0 })}
-                      </text>
-                      <line x1="60" y1={y} x2="626" y2={y} stroke="#DCE7F7" strokeOpacity="0.6" strokeDasharray="4 4" />
-                    </g>
-                  );
-                })}
-                {monteCarlo.samplePaths.map((path, pIdx) => {
-                  const pts = path
-                    .map((v, stepIdx) => {
-                      const x = 60 + (stepIdx / (path.length - 1)) * 566;
-                      const y = 148 - ((v - minV) / span) * 124;
-                      return `${x.toFixed(1)},${y.toFixed(1)}`;
-                    })
-                    .join(' ');
-                  return (
-                    <polyline
-                      key={pIdx}
-                      fill="none"
-                      stroke={colors[pIdx % colors.length]}
-                      strokeOpacity="0.65"
-                      strokeWidth="1.8"
-                      points={pts}
-                    />
-                  );
-                })}
-              </svg>
-            );
-          })()}
-        </section>
+          {monteCarlo && (
+            <section id="monte-carlo" className="p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col justify-between gap-gutter-md">
+              <div className="flex flex-col gap-2">
+                <div>
+                  <h2 className="font-title text-title-md text-light-on-surface">
+                    Monte Carlo Simulation ({monteCarlo.simulations} × {monteCarlo.horizonTrades})
+                  </h2>
+                  <p className="font-body text-[12px] text-light-on-surface-variant">
+                    Bootstrap projection from historical trades — estimate, not a guarantee
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                  <span className="px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container">
+                    P10: ${monteCarlo.p10Equity.toLocaleString('en-US')}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#E6F0FF] text-[#1D6FF2] font-bold">
+                    Median: ${monteCarlo.medianEndingEquity.toLocaleString('en-US')}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container">
+                    P90: ${monteCarlo.p90Equity.toLocaleString('en-US')}
+                  </span>
+                </div>
+              </div>
+
+              {(() => {
+                const allVals = monteCarlo.samplePaths.flat();
+                const minV = Math.min(...allVals);
+                const maxV = Math.max(...allVals);
+                const span = Math.max(1, maxV - minV);
+                const colors = ['#6366F1', '#1D6FF2', '#0EA96B', '#F59E0B', '#EC4899', '#14B8A6', '#8B5CF6', '#3B82F6'];
+                return (
+                  <svg viewBox="0 0 640 210" className="w-full h-60" role="img" aria-label="Monte Carlo equity simulation paths">
+                    {[24, 108, 192].map((y, idx) => {
+                      const val = idx === 0 ? maxV : idx === 1 ? minV + span * 0.5 : minV;
+                      return (
+                        <g key={y}>
+                          <text x="4" y={y + 4} fill="#64748B" fontSize="11" fontFamily="Red Hat Mono, monospace">
+                            ${val.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                          </text>
+                          <line x1="66" y1={y} x2="626" y2={y} stroke="#DCE7F7" strokeOpacity="0.6" strokeDasharray="4 4" />
+                        </g>
+                      );
+                    })}
+                    {monteCarlo.samplePaths.map((path, pIdx) => {
+                      const pts = path
+                        .map((v, stepIdx) => {
+                          const x = 66 + (stepIdx / (path.length - 1)) * 560;
+                          const y = 192 - ((v - minV) / span) * 168;
+                          return `${x.toFixed(1)},${y.toFixed(1)}`;
+                        })
+                        .join(' ');
+                      return (
+                        <polyline
+                          key={pIdx}
+                          fill="none"
+                          stroke={colors[pIdx % colors.length]}
+                          strokeOpacity="0.7"
+                          strokeWidth="2"
+                          points={pts}
+                        />
+                      );
+                    })}
+                  </svg>
+                );
+              })()}
+            </section>
+          )}
+        </div>
       )}
 
       {/* Currency Pair Table */}
