@@ -1056,7 +1056,11 @@ Return ONLY valid JSON (no markdown fences) with this exact schema:
               ],
             },
           ],
-          generationConfig: { temperature: 0.1 },
+          generationConfig: {
+            temperature: 0.1,
+            maxOutputTokens: 1024,
+            responseMimeType: 'application/json',
+          },
         });
 
         let aiRes = null;
@@ -1088,7 +1092,8 @@ Return ONLY valid JSON (no markdown fences) with this exact schema:
         const aiJson = await aiRes.json();
         const rawText = aiJson?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
         const cleaned = rawText.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
-        const parsed = JSON.parse(cleaned);
+        const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+        const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleaned);
         const tradeDetected = Boolean(parsed.tradeDetected);
 
         return sendJson(res, 200, {
