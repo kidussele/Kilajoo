@@ -1041,7 +1041,10 @@ Return ONLY valid JSON (no markdown fences) with this exact schema:
   "session": "London | New York | Tokyo | Unknown",
   "timeframe": "exact timeframe visible in chart header (e.g. M5, M15, H1) or Unknown",
   "entryReason": "factual statement of entry visible on chart, or explicitly state no trade is visible",
-  "notes": "objective visual observations of what IS visible on the chart (pair, timeframe, drawn zones, candles) — NO predictions or hypothetical trade advice",
+  "notes": "objective visual observations of what IS visible on the chart (pair, timeframe, drawn zones, candles) — NO fake executed trades",
+  "corrections": ["1-3 specific things to correct in chart markup, risk/SL placement, or journaling based ONLY on what is visible"],
+  "additions": ["1-3 specific missing labels, levels, or confluences to add next time (e.g. Long/Short tool, PDH/PDL, session box, clear SL/TP, labeled FVG/OB)"],
+  "nextTradeAdvice": ["1-3 actionable discipline/execution recommendations for the next trade/screenshot"],
   "confidence": "High | Medium | Low"
 }`;
 
@@ -1113,6 +1116,9 @@ Return ONLY valid JSON (no markdown fences) with this exact schema:
                 (tradeDetected ? '' : 'No executed trade or Long/Short position tool is visible in this chart screenshot.')
             ),
             notes: String(parsed.notes || ''),
+            corrections: Array.isArray(parsed.corrections) ? parsed.corrections.map(String) : [],
+            additions: Array.isArray(parsed.additions) ? parsed.additions.map(String) : [],
+            nextTradeAdvice: Array.isArray(parsed.nextTradeAdvice) ? parsed.nextTradeAdvice.map(String) : [],
             confidence: String(parsed.confidence || 'Medium'),
           },
         });

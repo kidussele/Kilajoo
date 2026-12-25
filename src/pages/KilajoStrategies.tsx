@@ -24,6 +24,11 @@ export const KilajoStrategies: React.FC = () => {
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiConfidence, setAiConfidence] = useState<string | null>(null);
   const [tradeDetection, setTradeDetection] = useState<{ detected: boolean; direction: string } | null>(null);
+  const [aiCoaching, setAiCoaching] = useState<{
+    corrections: string[];
+    additions: string[];
+    nextTradeAdvice: string[];
+  } | null>(null);
 
   // Editable Concept Review Fields (human-in-the-loop before saving)
   const [setupName, setSetupName] = useState('');
@@ -109,6 +114,7 @@ export const KilajoStrategies: React.FC = () => {
     setAiError(null);
     setAiConfidence(null);
     setTradeDetection(null);
+    setAiCoaching(null);
     const t = trades.find((x) => x.id === selectedTradeId);
 
     try {
@@ -124,6 +130,9 @@ export const KilajoStrategies: React.FC = () => {
           timeframe: string;
           entryReason: string;
           notes: string;
+          corrections?: string[];
+          additions?: string[];
+          nextTradeAdvice?: string[];
           confidence: string;
         };
       }>('/api/strategies/analyze-screenshot', {
@@ -150,6 +159,17 @@ export const KilajoStrategies: React.FC = () => {
         setEntryReason(res.analysis.entryReason);
         setDetailNotes(res.analysis.notes);
         setAiConfidence(res.analysis.confidence);
+        if (
+          (res.analysis.corrections && res.analysis.corrections.length > 0) ||
+          (res.analysis.additions && res.analysis.additions.length > 0) ||
+          (res.analysis.nextTradeAdvice && res.analysis.nextTradeAdvice.length > 0)
+        ) {
+          setAiCoaching({
+            corrections: res.analysis.corrections || [],
+            additions: res.analysis.additions || [],
+            nextTradeAdvice: res.analysis.nextTradeAdvice || [],
+          });
+        }
       }
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'Failed to analyze screenshot.');
@@ -442,6 +462,50 @@ export const KilajoStrategies: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {/* AI Chart Coaching: What to Correct, What to Add & Next Trade Advice */}
+        {aiCoaching && (
+          <div className="pt-gutter-md border-t border-light-outline-variant grid grid-cols-1 md:grid-cols-3 gap-gutter-sm">
+            <div className="p-3.5 rounded-xl bg-light-error-container/30 border border-light-error/25 flex flex-col gap-1.5">
+              <span className="font-label text-[11px] font-bold text-light-error uppercase">
+                Correct This Next Time
+              </span>
+              {aiCoaching.corrections.length === 0 ? (
+                <p className="font-body text-[12px] text-light-on-surface-variant">No issues flagged.</p>
+              ) : (
+                <ul className="list-disc pl-4 space-y-1 font-body text-[12px] text-light-on-surface">
+                  {aiCoaching.corrections.map((item, i) => <li key={i}>{item}</li>)}
+                </ul>
+              )}
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-[#E6F0FF]/55 dark:bg-[#1A2B4C] border border-[#1D6FF2]/25 flex flex-col gap-1.5">
+              <span className="font-label text-[11px] font-bold text-light-primary uppercase">
+                Add to Your Chart
+              </span>
+              {aiCoaching.additions.length === 0 ? (
+                <p className="font-body text-[12px] text-light-on-surface-variant">Markup looks complete.</p>
+              ) : (
+                <ul className="list-disc pl-4 space-y-1 font-body text-[12px] text-light-on-surface">
+                  {aiCoaching.additions.map((item, i) => <li key={i}>{item}</li>)}
+                </ul>
+              )}
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-success-container/30 border border-success/25 flex flex-col gap-1.5">
+              <span className="font-label text-[11px] font-bold text-success uppercase">
+                Advice for Next Trade
+              </span>
+              {aiCoaching.nextTradeAdvice.length === 0 ? (
+                <p className="font-body text-[12px] text-light-on-surface-variant">Keep following your rules.</p>
+              ) : (
+                <ol className="list-decimal pl-4 space-y-1 font-body text-[12px] text-light-on-surface">
+                  {aiCoaching.nextTradeAdvice.map((item, i) => <li key={i}>{item}</li>)}
+                </ol>
+              )}
+            </div>
+          </div>
+        )}
       </article>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg">
