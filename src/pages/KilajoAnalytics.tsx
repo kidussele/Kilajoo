@@ -1,16 +1,38 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { WorkspaceShell } from '../components/WorkspaceShell';
 import { AnalyticsResponse, useTrading } from '../context/TradingContext';
 
 type RangePreset = 'ALL' | '7D' | '30D' | '90D' | 'CUSTOM';
 
+interface PropFirmRuleMetric {
+  id: string;
+  account_id: string | null;
+  account_label: string;
+  dailyLimitAmt: number;
+  dailyLossUsedAmt: number;
+  dailyLossUsedPct: number;
+  maxDdLimitAmt: number;
+  maxDdUsedAmt: number;
+  maxDdUsedPct: number;
+  computedStatus: string;
+}
+
 export const KilajoAnalytics: React.FC = () => {
-  const { analytics: defaultAnalytics, selectedAccountId, apiFetch } = useTrading();
+  const { analytics: defaultAnalytics, accounts, trades, selectedAccountId, apiFetch } = useTrading();
   const [preset, setPreset] = useState<RangePreset>('ALL');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const [accountFilter, setAccountFilter] = useState<string>(selectedAccountId);
+  const [pairFilter, setPairFilter] = useState<string>('ALL');
+  const [sessionFilter, setSessionFilter] = useState<string>('ALL');
+  const [setupFilter, setSetupFilter] = useState<string>('ALL');
   const [filteredAnalytics, setFilteredAnalytics] = useState<AnalyticsResponse | null>(null);
+  const [propMetrics, setPropMetrics] = useState<PropFirmRuleMetric[]>([]);
+  const [calMonth, setCalMonth] = useState(() => {
+    const d = new Date();
+    return { year: d.getUTCFullYear(), month: d.getUTCMonth() };
+  });
   const [chartMode, setChartMode] = useState<'equity' | 'drawdown'>('equity');
   const [stepView, setStepView] = useState<'cards' | 'table'>('cards');
   const [cursorHover, setCursorHover] = useState<{
@@ -23,7 +45,25 @@ export const KilajoAnalytics: React.FC = () => {
   } | null>(null);
 
   useEffect(() => {
-    if (preset === 'ALL') {
+    setAccountFilter(selectedAccountId);
+  }, [selectedAccountId]);
+
+  useEffect(() => {
+    apiFetch<{ propFirms: PropFirmRuleMetric[] }>(
+      `/api/prop-firms?accountId=${encodeURIComponent(accountFilter)}`
+    )
+      .then((res) => setPropMetrics(res.propFirms || []))
+      .catch(() => {});
+  }, [apiFetch, accountFilter, trades.length]);
+
+  useEffect(() => {
+    const isDefault =
+      preset === 'ALL' &&
+      accountFilter === selectedAccountId &&
+      pairFilter === 'ALL' &&
+      sessionFilter === 'ALL' &&
+      setupFilter === 'ALL';
+    if (isDefault) {
       setFilteredAnalytics(null);
       return;
     }
@@ -33,19 +73,86 @@ export const KilajoAnalytics: React.FC = () => {
     if (preset === 'CUSTOM') {
       fromIso = fromDate ? `${fromDate}T00:00:00.000Z` : '';
       toIso = toDate ? `${toDate}T23:59:59.999Z` : '';
-    } else {
+    } else if (preset !== 'ALL') {
       const days = preset === '7D' ? 7 : preset === '30D' ? 30 : 90;
       fromIso = new Date(Date.now() - days * 86400000).toISOString();
     }
 
-    const params = new URLSearchParams({ accountId: selectedAccountId });
+    const params = new URLSearchParams({ accountId: accountFilter });
+    if (pairFilter !== 'ALL') params.set('symbol', pairFilter);
+    if (sessionFilter !== 'ALL') params.set('session', sessionFilter);
+    if (setupFilter !== 'ALL') params.set('setup', setupFilter);
     if (fromIso) params.set('from', fromIso);
     if (toIso) params.set('to', toIso);
 
     apiFetch<AnalyticsResponse>(`/api/analytics?${params.toString()}`)
       .then((res) => setFilteredAnalytics(res))
       .catch(() => {});
-  }, [preset, fromDate, toDate, selectedAccountId, apiFetch]);
+  }, [preset, fromDate, toDate, accountFilter, pairFilter, sessionFilter, setupFilter, selectedAccountId, apiFetch]);
+
+  const filterOptions = useMemo(() => {
+    const pairs = Array.from(new Set(trades.map((t) => t.symbol).filter(Boolean))).sort();
+    const setups = Array.from(new Set(trades.map((t) => t.setup_name || 'Untagged'))).sort();
+    return { pairs, setups };
+  }, [trades]);
+
+  // Performance by tag (combines setup_name, mindset, and explicit confluence/mistake tags)
+  const tagPerf = useMemo(() => {
+    const map = new Map<string, { trades: number; wins: number; netPnl: number; category: string }>();
+    const activeTrades = trades.filter((t) => {
+      if (accountFilter !== 'ALL' && t.account_id !== accountFilter) return false;
+      if (pairFilter !== 'ALL' && t.symbol !== pairFilter) return false;
+      if (sessionFilter !== 'ALL' && t.session !== sessionFilter) return false;
+      if (setupFilter !== 'ALL' && (t.setup_name || 'Untagged') !== setupFilter) return false;
+      return true;
+    });
+
+    const add = (label: string, category: string, pnl: number) => {
+      if (!label) return;
+      const key = `${category}:${label}`;
+      const cur = map.get(key) || { trades: 0, wins: 0, netPnl: 0, category };
+      cur.trades += 1;
+      if (pnl > 0) cur.wins += 1;
+      cur.netPnl += pnl;
+      map.set(key, cur);
+    };
+
+    for (const t of activeTrades) {
+      const pnl = Number(t.net_pnl || 0);
+      if (t.setup_name) add(t.setup_name, 'Setup', pnl);
+      if (t.mindset) add(t.mindset, 'Mindset', pnl);
+      if (Array.isArray(t.tags)) {
+        for (const tg of t.tags) add(tg.name, tg.category || 'Tag', pnl);
+      }
+    }
+
+    return Array.from(map.entries())
+      .map(([k, v]) => ({
+        label: k.split(':').slice(1).join(':'),
+        category: v.category,
+        trades: v.trades,
+        winRate: v.trades > 0 ? Math.round((v.wins / v.trades) * 100) : 0,
+        netPnl: Number(v.netPnl.toFixed(2)),
+      }))
+      .sort((a, b) => b.netPnl - a.netPnl);
+  }, [trades, accountFilter, pairFilter, sessionFilter, setupFilter]);
+
+  const dailyCalendarMap = useMemo(() => {
+    const map = new Map<string, { pnl: number; trades: number }>();
+    for (const t of trades) {
+      if (accountFilter !== 'ALL' && t.account_id !== accountFilter) continue;
+      if (pairFilter !== 'ALL' && t.symbol !== pairFilter) continue;
+      if (sessionFilter !== 'ALL' && t.session !== sessionFilter) continue;
+      if (setupFilter !== 'ALL' && (t.setup_name || 'Untagged') !== setupFilter) continue;
+      const d = (t.closed_at || t.opened_at || '').slice(0, 10);
+      if (!d) continue;
+      const cur = map.get(d) || { pnl: 0, trades: 0 };
+      cur.pnl += Number(t.net_pnl || 0);
+      cur.trades += 1;
+      map.set(d, cur);
+    }
+    return map;
+  }, [trades, accountFilter, pairFilter, sessionFilter, setupFilter]);
 
   const data = filteredAnalytics ?? defaultAnalytics;
   const s = data?.summary;
@@ -122,43 +229,92 @@ export const KilajoAnalytics: React.FC = () => {
 
   return (
     <WorkspaceShell title="Performance Analytics" subtitle="Step-by-Step Quantitative Breakdown from Recorded Trades">
-      {/* Date Range Filter Bar */}
-      <div className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(['ALL', '7D', '30D', '90D', 'CUSTOM'] as const).map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => setPreset(p)}
-              className={`px-3.5 py-1.5 rounded-full font-label text-[12px] transition-colors ${
-                preset === p
-                  ? 'bg-light-primary text-light-on-primary shadow-sm'
-                  : 'bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface'
-              }`}
-            >
-              {p === 'ALL' ? 'All Time' : p === 'CUSTOM' ? 'Custom Range' : `Last ${p}`}
-            </button>
-          ))}
-        </div>
-        {preset === 'CUSTOM' && (
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="date"
-              value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
-              aria-label="From date"
-              className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-mono text-mono-sm"
-            />
-            <span className="text-light-on-surface-variant text-[12px]">to</span>
-            <input
-              type="date"
-              value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
-              aria-label="To date"
-              className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-mono text-mono-sm"
-            />
+      {/* Global Filter Bar (Date Range + Account, Pair, Session, Setup) */}
+      <div className="p-gutter-md rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-gutter-sm">
+        <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(['ALL', '7D', '30D', '90D', 'CUSTOM'] as const).map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setPreset(p)}
+                className={`px-3.5 py-1.5 rounded-full font-label text-[12px] transition-colors ${
+                  preset === p
+                    ? 'bg-light-primary text-light-on-primary shadow-sm'
+                    : 'bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface'
+                }`}
+              >
+                {p === 'ALL' ? 'All Time' : p === 'CUSTOM' ? 'Custom Range' : `Last ${p}`}
+              </button>
+            ))}
           </div>
-        )}
+          {preset === 'CUSTOM' && (
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+                aria-label="From date"
+                className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-mono text-mono-sm"
+              />
+              <span className="text-light-on-surface-variant text-[12px]">to</span>
+              <input
+                type="date"
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
+                aria-label="To date"
+                className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-mono text-mono-sm"
+              />
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 pt-2 border-t border-light-outline-variant/60">
+          <select
+            value={accountFilter}
+            onChange={(e) => setAccountFilter(e.target.value)}
+            aria-label="Filter analytics by account"
+            className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-label text-[12px]"
+          >
+            <option value="ALL">All Accounts ({accounts.length})</option>
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>{a.label}</option>
+            ))}
+          </select>
+          <select
+            value={pairFilter}
+            onChange={(e) => setPairFilter(e.target.value)}
+            aria-label="Filter analytics by pair"
+            className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-mono text-[12px]"
+          >
+            <option value="ALL">All Pairs ({filterOptions.pairs.length})</option>
+            {filterOptions.pairs.map((p) => (
+              <option key={p} value={p}>{p}</option>
+            ))}
+          </select>
+          <select
+            value={sessionFilter}
+            onChange={(e) => setSessionFilter(e.target.value)}
+            aria-label="Filter analytics by session"
+            className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-label text-[12px]"
+          >
+            <option value="ALL">All Sessions</option>
+            <option value="London">London</option>
+            <option value="New York">New York</option>
+            <option value="Tokyo">Tokyo</option>
+          </select>
+          <select
+            value={setupFilter}
+            onChange={(e) => setSetupFilter(e.target.value)}
+            aria-label="Filter analytics by setup tag"
+            className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-label text-[12px]"
+          >
+            <option value="ALL">All Setups ({filterOptions.setups.length})</option>
+            {filterOptions.setups.map((st) => (
+              <option key={st} value={st}>{st}</option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {/* 8-Card Comprehensive KPI Strip */}
@@ -1273,6 +1429,299 @@ export const KilajoAnalytics: React.FC = () => {
           )}
         </div>
       )}
+
+      {/* Prop-Firm Rule Metrics, Gross vs Net Fee Drag & Excursion (MAE/MFE Proxy) */}
+      <section className="grid grid-cols-1 lg:grid-cols-3 gap-gutter-lg items-stretch">
+        {/* Prop-Firm Rule Metrics */}
+        <article className="p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-3">
+          <div>
+            <h2 className="font-title text-title-md text-light-on-surface">Prop-Firm Rule Metrics</h2>
+            <p className="font-body text-[11px] text-light-on-surface-variant">Daily DD, Max DD &amp; Consistency Rule %</p>
+          </div>
+          {propMetrics.length > 0 ? (
+            <div className="flex flex-col gap-2.5 text-[12px] font-mono">
+              {(() => {
+                const pm = propMetrics[0];
+                const consistPct = s?.consistencyRulePct ?? 0;
+                return (
+                  <>
+                    <div>
+                      <div className="flex justify-between mb-1">
+                        <span className="text-light-on-surface-variant">Daily DD Used</span>
+                        <strong>${pm.dailyLossUsedAmt.toFixed(0)} / ${pm.dailyLimitAmt.toFixed(0)} ({pm.dailyLossUsedPct}%)</strong>
+                      </div>
+                      <div className="h-2 rounded-full bg-light-surface-container overflow-hidden">
+                        <div className="h-full bg-light-primary rounded-full" style={{ width: `${Math.min(100, pm.dailyLossUsedPct)}%` }} />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="flex justify-between mb-1">
+                        <span className="text-light-on-surface-variant">Max DD Used</span>
+                        <strong>${pm.maxDdUsedAmt.toFixed(0)} / ${pm.maxDdLimitAmt.toFixed(0)} ({pm.maxDdUsedPct}%)</strong>
+                      </div>
+                      <div className="h-2 rounded-full bg-light-surface-container overflow-hidden">
+                        <div className="h-full bg-light-error rounded-full" style={{ width: `${Math.min(100, pm.maxDdUsedPct)}%` }} />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="flex justify-between mb-1">
+                        <span className="text-light-on-surface-variant">Consistency Rule %</span>
+                        <strong className={consistPct > 40 ? 'text-warning' : 'text-success'}>{consistPct}%</strong>
+                      </div>
+                      <div className="h-2 rounded-full bg-light-surface-container overflow-hidden">
+                        <div className={`h-full rounded-full ${consistPct > 40 ? 'bg-warning' : 'bg-success'}`} style={{ width: `${Math.min(100, consistPct)}%` }} />
+                      </div>
+                      <span className="text-[10px] text-light-on-surface-variant">Best winning day ÷ total winning days</span>
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+          ) : (
+            <p className="font-body text-[12px] text-light-on-surface-variant">
+              Consistency Rule: <strong className="font-mono">{s?.consistencyRulePct ?? 0}%</strong>
+            </p>
+          )}
+        </article>
+
+        {/* Gross vs Net P&L Breakdown */}
+        <article className="p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-3">
+          <div>
+            <h2 className="font-title text-title-md text-light-on-surface">Gross vs. Net P&amp;L &amp; Fee Drag</h2>
+            <p className="font-body text-[11px] text-light-on-surface-variant">Commission &amp; swap impact on realized edge</p>
+          </div>
+          {data?.feeBreakdown ? (
+            <div className="flex flex-col gap-2 font-mono text-[12px]">
+              <div className="flex justify-between p-2 rounded-xl bg-light-surface-container-low">
+                <span className="text-light-on-surface-variant">Gross (Before Fees)</span>
+                <strong className={data.feeBreakdown.grossBeforeFees >= 0 ? 'text-success' : 'text-light-error'}>
+                  {data.feeBreakdown.grossBeforeFees >= 0 ? '+' : '-'}${Math.abs(data.feeBreakdown.grossBeforeFees).toFixed(2)}
+                </strong>
+              </div>
+              <div className="flex justify-between p-2 rounded-xl bg-light-surface-container-low">
+                <span className="text-light-on-surface-variant">Commission / Swap</span>
+                <strong className="text-light-error">
+                  ${data.feeBreakdown.commission.toFixed(2)} / ${data.feeBreakdown.swap.toFixed(2)}
+                </strong>
+              </div>
+              <div className="flex justify-between p-2 rounded-xl bg-light-surface-container-low">
+                <span className="text-light-on-surface-variant">Net P&amp;L (After Fees)</span>
+                <strong className={data.feeBreakdown.netAfterFees >= 0 ? 'text-success' : 'text-light-error'}>
+                  {data.feeBreakdown.netAfterFees >= 0 ? '+' : '-'}${Math.abs(data.feeBreakdown.netAfterFees).toFixed(2)}
+                </strong>
+              </div>
+              <div className="flex justify-between items-center pt-1">
+                <span className="font-label text-[11px] text-light-on-surface-variant uppercase">Fee Drag %</span>
+                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${data.feeBreakdown.feeDragPct > 15 ? 'bg-light-error-container text-light-on-error-container' : 'bg-[#E6F0FF] text-[#1D6FF2]'}`}>
+                  {data.feeBreakdown.feeDragPct}% of gross wins
+                </span>
+              </div>
+            </div>
+          ) : (
+            <p className="font-body text-[12px] text-light-on-surface-variant">No fee data recorded yet.</p>
+          )}
+        </article>
+
+        {/* MAE / MFE Excursion Proxy */}
+        <article className="p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-3">
+          <div>
+            <h2 className="font-title text-title-md text-light-on-surface">MAE / MFE Excursion Analysis</h2>
+            <p className="font-body text-[11px] text-light-on-surface-variant">Realized excursion from entry, exit, SL &amp; TP</p>
+          </div>
+          {data?.excursionProxy ? (
+            <div className="grid grid-cols-2 gap-2 text-[12px] font-mono">
+              <div className="p-2.5 rounded-xl bg-light-error-container/40">
+                <span className="block font-label text-[10px] text-light-on-surface-variant uppercase">Avg Adverse (Loss)</span>
+                <strong className="text-light-error">-{data.excursionProxy.avgLossPips} pips</strong>
+                <span className="block text-[10px] text-light-on-surface-variant">{data.excursionProxy.avgLossR}R avg</span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-success-container/40">
+                <span className="block font-label text-[10px] text-light-on-surface-variant uppercase">Avg Favorable (Win)</span>
+                <strong className="text-success">+{data.excursionProxy.avgWinPips} pips</strong>
+                <span className="block text-[10px] text-light-on-surface-variant">+{data.excursionProxy.avgWinR}R avg</span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-light-surface-container-low">
+                <span className="block font-label text-[10px] text-light-on-surface-variant uppercase">SL Utilization</span>
+                <strong>{data.excursionProxy.slUtilizationPct}%</strong>
+              </div>
+              <div className="p-2.5 rounded-xl bg-light-surface-container-low">
+                <span className="block font-label text-[10px] text-light-on-surface-variant uppercase">TP Capture</span>
+                <strong className="text-light-primary">{data.excursionProxy.tpCapturePct}%</strong>
+              </div>
+            </div>
+          ) : (
+            <p className="font-body text-[12px] text-light-on-surface-variant">No excursion data yet.</p>
+          )}
+          <span className="text-[10px] text-light-on-surface-variant">
+            Proxy from entry/exit/SL/TP levels; live intratrade tick MAE/MFE requires EA excursion logging.
+          </span>
+        </article>
+      </section>
+
+      {/* Risk % Distribution, R Benchmark Simulation & Performance by Tag */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
+        <article className="lg:col-span-4 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col justify-between gap-3">
+          <div>
+            <h2 className="font-title text-title-md text-light-on-surface">Risk % Distribution</h2>
+            <p className="font-body text-[11px] text-light-on-surface-variant">Position sizing consistency across trades</p>
+          </div>
+          {(() => {
+            const rDistRisk = data?.riskDistribution || [];
+            const maxRiskCnt = Math.max(1, ...rDistRisk.map((x) => x.count));
+            return (
+              <div className="grid grid-cols-5 gap-2 items-end h-32 pt-3">
+                {rDistRisk.map((b) => (
+                  <div key={b.key} className="flex flex-col items-center justify-end gap-1">
+                    <span className="font-mono text-[10px] font-semibold">{b.count}</span>
+                    <div
+                      style={{ height: `${Math.max(6, Math.round((b.count / maxRiskCnt) * 76))}px` }}
+                      className="w-full max-w-[32px] rounded-t-md bg-light-primary"
+                    />
+                    <span className="font-mono text-[9px] text-light-on-surface-variant text-center">{b.key}</span>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
+        </article>
+
+        <article className="lg:col-span-4 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col justify-between gap-3">
+          <div>
+            <h2 className="font-title text-title-md text-light-on-surface">R Benchmark Simulation</h2>
+            <p className="font-body text-[11px] text-light-on-surface-variant">Actual R vs fixed 1R / 2R / 3R TP targets (est.)</p>
+          </div>
+          {data?.rBenchmark ? (
+            (() => {
+              const items = [
+                { label: 'Actual R', val: data.rBenchmark.actualTotalR, color: 'bg-light-primary' },
+                { label: 'Fixed 1R TP', val: data.rBenchmark.fixed1R, color: 'bg-success' },
+                { label: 'Fixed 2R TP', val: data.rBenchmark.fixed2R, color: 'bg-[#6366F1]' },
+                { label: 'Fixed 3R TP', val: data.rBenchmark.fixed3R, color: 'bg-warning' },
+              ];
+              const maxAbs = Math.max(1, ...items.map((i) => Math.abs(i.val)));
+              return (
+                <div className="flex flex-col gap-2">
+                  {items.map((i) => (
+                    <div key={i.label} className="flex flex-col gap-0.5 text-[11px]">
+                      <div className="flex justify-between font-mono">
+                        <span className="text-light-on-surface-variant">{i.label}</span>
+                        <strong className={i.val >= 0 ? 'text-success' : 'text-light-error'}>
+                          {i.val >= 0 ? '+' : ''}{i.val}R
+                        </strong>
+                      </div>
+                      <div className="h-2 rounded-full bg-light-surface-container overflow-hidden">
+                        <div className={`h-full rounded-full ${i.color}`} style={{ width: `${Math.max(5, Math.round((Math.abs(i.val) / maxAbs) * 100))}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()
+          ) : (
+            <p className="font-body text-[12px] text-light-on-surface-variant">No R-multiple data yet.</p>
+          )}
+        </article>
+
+        <article className="lg:col-span-4 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-3">
+          <div>
+            <h2 className="font-title text-title-md text-light-on-surface">Performance by Tag</h2>
+            <p className="font-body text-[11px] text-light-on-surface-variant">Setups, mindsets &amp; confluence tags</p>
+          </div>
+          {tagPerf.length === 0 ? (
+            <p className="font-body text-[12px] text-light-on-surface-variant">Tag trades in Journal to see breakdown.</p>
+          ) : (
+            <div className="flex flex-col gap-1.5 max-h-40 overflow-y-auto pr-1">
+              {tagPerf.slice(0, 8).map((tg) => (
+                <div key={`${tg.category}-${tg.label}`} className="flex items-center justify-between p-2 rounded-xl bg-light-surface-container-low text-[11px]">
+                  <span className="truncate">
+                    <span className="font-label text-[9px] uppercase text-light-on-surface-variant mr-1">{tg.category}</span>
+                    <strong>{tg.label}</strong> ({tg.winRate}%)
+                  </span>
+                  <span className={`font-mono font-bold shrink-0 ${tg.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
+                    {tg.netPnl >= 0 ? '+' : '-'}${Math.abs(tg.netPnl).toFixed(0)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </article>
+      </section>
+
+      {/* Compact Monthly Daily P&L Calendar Heatmap */}
+      <section className="p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-gutter-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-title text-title-md text-light-on-surface">Daily P&amp;L Calendar Heatmap</h2>
+            <p className="font-body text-[11px] text-light-on-surface-variant">Monthly trading grid synced with your global filters</p>
+          </div>
+          <div className="flex items-center gap-2 font-mono text-[12px]">
+            <button
+              type="button"
+              onClick={() =>
+                setCalMonth((c) => (c.month === 0 ? { year: c.year - 1, month: 11 } : { year: c.year, month: c.month - 1 }))
+              }
+              className="px-2.5 py-1 rounded-full border border-light-outline-variant bg-light-surface-container-low"
+            >
+              ‹
+            </button>
+            <strong className="min-w-[82px] text-center">
+              {calMonth.year}-{String(calMonth.month + 1).padStart(2, '0')}
+            </strong>
+            <button
+              type="button"
+              onClick={() =>
+                setCalMonth((c) => (c.month === 11 ? { year: c.year + 1, month: 0 } : { year: c.year, month: c.month + 1 }))
+              }
+              className="px-2.5 py-1 rounded-full border border-light-outline-variant bg-light-surface-container-low"
+            >
+              ›
+            </button>
+          </div>
+        </div>
+
+        {(() => {
+          const firstDay = new Date(Date.UTC(calMonth.year, calMonth.month, 1)).getUTCDay();
+          const daysInMonth = new Date(Date.UTC(calMonth.year, calMonth.month + 1, 0)).getUTCDate();
+          const cells: Array<{ d: number | null; key: string }> = [];
+          for (let i = 0; i < firstDay; i++) cells.push({ d: null, key: `pad-${i}` });
+          for (let d = 1; d <= daysInMonth; d++) {
+            const key = `${calMonth.year}-${String(calMonth.month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+            cells.push({ d, key });
+          }
+          return (
+            <div className="grid grid-cols-7 gap-1">
+              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((w) => (
+                <div key={w} className="text-center font-label text-[10px] text-light-on-surface-variant uppercase py-1">{w}</div>
+              ))}
+              {cells.map((c) => {
+                if (!c.d) return <div key={c.key} className="h-11 rounded-lg bg-light-surface-container-low/30" />;
+                const info = dailyCalendarMap.get(c.key);
+                const bg = !info
+                  ? 'bg-light-surface-container-low text-light-on-surface-variant/50'
+                  : info.pnl > 0
+                  ? 'bg-success-container text-on-success-container border border-success/30'
+                  : info.pnl < 0
+                  ? 'bg-light-error-container text-light-on-error-container border border-light-error/30'
+                  : 'bg-warning-container text-on-warning-container';
+                return (
+                  <div
+                    key={c.key}
+                    title={info ? `${c.key}: ${info.pnl >= 0 ? '+' : '-'}$${Math.abs(info.pnl).toFixed(2)} (${info.trades} tr)` : c.key}
+                    className={`h-11 p-1 rounded-lg flex flex-col items-center justify-center font-mono text-[10px] ${bg}`}
+                  >
+                    <span className="opacity-70 text-[9px]">{c.d}</span>
+                    {info && (
+                      <strong className="text-[10px] leading-tight">
+                        {info.pnl >= 0 ? '+' : '-'}${Math.abs(info.pnl).toFixed(0)}
+                      </strong>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })()}
+      </section>
 
       {/* Currency Pair Table */}
       <div className="overflow-x-auto rounded-2xl border border-light-outline-variant bg-light-surface-container-lowest">

@@ -647,6 +647,131 @@ export function computeAnalytics(trades, startingBalance = 100000) {
     }
   }
 
+  // =========================================================================
+  // 8. Fee Drag, Excursion (MAE/MFE Proxy), Risk Distribution, Consistency & R Benchmark
+  // =========================================================================
+  const totalFees = Number((totalCommission + totalSwap).toFixed(2));
+  const grossBeforeFees = Number((netPnl - totalFees).toFixed(2));
+  const feeDragPct =
+    grossProfit > 0 ? Number(((Math.abs(totalFees) / grossProfit) * 100).toFixed(1)) : 0;
+  const feeBreakdown = {
+    grossBeforeFees,
+    commission: totalCommission,
+    swap: totalSwap,
+    totalFees,
+    netAfterFees: netPnl,
+    feeDragPct,
+  };
+
+  // Excursion Proxy (from recorded entry/exit/SL/TP/pips)
+  const winPipsArr = wins.map((t) => Math.abs(Number(t.pips || 0))).filter((v) => v > 0);
+  const lossPipsArr = losses.map((t) => Math.abs(Number(t.pips || 0))).filter((v) => v > 0);
+  const winRArr = wins.map((t) => Number(t.r_multiple || 0)).filter((v) => v > 0);
+  const lossRArr = losses.map((t) => Number(t.r_multiple || 0)).filter((v) => v < 0);
+
+  let slUtilSum = 0;
+  let slUtilCnt = 0;
+  let tpCapSum = 0;
+  let tpCapCnt = 0;
+  for (const t of sorted) {
+    const entry = Number(t.entry_price || 0);
+    const sl = Number(t.stop_loss || 0);
+    const tp = Number(t.take_profit || 0);
+    const exit = Number(t.exit_price || 0);
+    if (entry > 0 && exit > 0) {
+      if (sl > 0 && Number(t.net_pnl || 0) < 0) {
+        const riskDist = Math.abs(entry - sl);
+        const moveDist = Math.abs(entry - exit);
+        if (riskDist > 0) {
+          slUtilSum += Math.min(200, (moveDist / riskDist) * 100);
+          slUtilCnt += 1;
+        }
+      }
+      if (tp > 0 && Number(t.net_pnl || 0) > 0) {
+        const tpDist = Math.abs(tp - entry);
+        const moveDist = Math.abs(exit - entry);
+        if (tpDist > 0) {
+          tpCapSum += Math.min(200, (moveDist / tpDist) * 100);
+          tpCapCnt += 1;
+        }
+      }
+    }
+  }
+  const avg = (arr) => (arr.length > 0 ? arr.reduce((a, b) => a + b, 0) / arr.length : 0);
+  const excursionProxy = {
+    avgWinPips: Number(avg(winPipsArr).toFixed(1)),
+    avgLossPips: Number(avg(lossPipsArr).toFixed(1)),
+    avgWinR: Number(avg(winRArr).toFixed(2)),
+    avgLossR: Number(avg(lossRArr).toFixed(2)),
+    slUtilizationPct: slUtilCnt > 0 ? Number((slUtilSum / slUtilCnt).toFixed(1)) : 0,
+    tpCapturePct: tpCapCnt > 0 ? Number((tpCapSum / tpCapCnt).toFixed(1)) : 0,
+  };
+
+  // Risk % per trade distribution
+  const riskBuckets = [
+    { key: '< 0.25%', count: 0 },
+    { key: '0.25–0.5%', count: 0 },
+    { key: '0.5–1.0%', count: 0 },
+    { key: '1.0–2.0%', count: 0 },
+    { key: '2.0%+', count: 0 },
+  ];
+  for (const t of sorted) {
+    const entry = Number(t.entry_price || 0);
+    const sl = Number(t.stop_loss || 0);
+    const vol = Number(t.volume || 0);
+    if (entry <= 0 || sl <= 0 || vol <= 0 || startingBalance <= 0) continue;
+    const sym = String(t.symbol || '').toUpperCase();
+    const pipMult = sym.includes('JPY') ? 100 : sym.includes('XAU') ? 10 : sym.includes('US30') || sym.includes('NAS') ? 1 : 10000;
+    const pipVal = sym.includes('JPY') ? 9.2 : sym.includes('US30') || sym.includes('NAS') ? 1 : 10;
+    const estRiskDollar = Math.abs(entry - sl) * pipMult * pipVal * vol;
+    const rPct = (estRiskDollar / startingBalance) * 100;
+    if (rPct < 0.25) riskBuckets[0].count += 1;
+    else if (rPct < 0.5) riskBuckets[1].count += 1;
+    else if (rPct < 1.0) riskBuckets[2].count += 1;
+    else if (rPct < 2.0) riskBuckets[3].count += 1;
+    else riskBuckets[4].count += 1;
+  }
+
+  // Consistency Rule % (Largest winning day / Total profit of winning days)
+  const dailyProfitMap = new Map();
+  for (const t of sorted) {
+    const day = (t.closed_at || t.opened_at || '').slice(0, 10);
+    if (!day) continue;
+    dailyProfitMap.set(day, (dailyProfitMap.get(day) || 0) + Number(t.net_pnl || 0));
+  }
+  const winDays = Array.from(dailyProfitMap.values()).filter((v) => v > 0);
+  const totalWinDayProfit = winDays.reduce((s, v) => s + v, 0);
+  const bestWinDay = winDays.length > 0 ? Math.max(...winDays) : 0;
+  const consistencyRulePct =
+    totalWinDayProfit > 0 ? Number(((bestWinDay / totalWinDayProfit) * 100).toFixed(1)) : 0;
+
+  // R Benchmark Simulation: Actual R vs Fixed 1R / 2R / 3R
+  let actualTotalR = 0;
+  let fixed1R = 0;
+  let fixed2R = 0;
+  let fixed3R = 0;
+  for (const t of sorted) {
+    const r = Number(t.r_multiple || 0);
+    actualTotalR += r;
+    if (r >= 1) fixed1R += 1;
+    else if (r < 0) fixed1R -= 1;
+    else fixed1R += r;
+
+    if (r >= 2) fixed2R += 2;
+    else if (r < 0) fixed2R -= 1;
+    else fixed2R += r;
+
+    if (r >= 3) fixed3R += 3;
+    else if (r < 0) fixed3R -= 1;
+    else fixed3R += r;
+  }
+  const rBenchmark = {
+    actualTotalR: Number(actualTotalR.toFixed(2)),
+    fixed1R: Number(fixed1R.toFixed(2)),
+    fixed2R: Number(fixed2R.toFixed(2)),
+    fixed3R: Number(fixed3R.toFixed(2)),
+  };
+
   return {
     summary: {
       startingBalance,
@@ -685,6 +810,7 @@ export function computeAnalytics(trades, startingBalance = 100000) {
       maxConsecutiveLosses,
       currentWinStreak,
       maxConsecutiveWins,
+      consistencyRulePct,
     },
     equityCurve,
     byPair: byPairSorted,
@@ -700,6 +826,10 @@ export function computeAnalytics(trades, startingBalance = 100000) {
     byHoldingBucket,
     byMindset,
     rDistribution: rBuckets,
+    riskDistribution: riskBuckets,
+    feeBreakdown,
+    excursionProxy,
+    rBenchmark,
     stepProgression,
     riskIntelligence: {
       slCoveragePct,

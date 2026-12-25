@@ -701,6 +701,9 @@ export async function handleApiRequest(req, res, db, rateLimit) {
 
     if (method === 'GET' && pathname === '/api/analytics') {
       const accountIdFilter = url.searchParams.get('accountId');
+      const symbolFilter = url.searchParams.get('symbol');
+      const sessionFilter = url.searchParams.get('session');
+      const setupFilter = url.searchParams.get('setup');
       const from = url.searchParams.get('from');
       const to = url.searchParams.get('to');
 
@@ -709,6 +712,22 @@ export async function handleApiRequest(req, res, db, rateLimit) {
       if (accountIdFilter && accountIdFilter !== 'ALL') {
         sql += ' AND account_id = ?';
         params.push(accountIdFilter);
+      }
+      if (symbolFilter && symbolFilter !== 'ALL') {
+        sql += ' AND symbol = ?';
+        params.push(symbolFilter);
+      }
+      if (sessionFilter && sessionFilter !== 'ALL') {
+        sql += ' AND session = ?';
+        params.push(sessionFilter);
+      }
+      if (setupFilter && setupFilter !== 'ALL') {
+        if (setupFilter === 'Untagged') {
+          sql += " AND (setup_name IS NULL OR setup_name = '')";
+        } else {
+          sql += ' AND setup_name = ?';
+          params.push(setupFilter);
+        }
       }
       if (from) {
         sql += ' AND opened_at >= ?';

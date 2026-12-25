@@ -92,6 +92,7 @@ export interface AnalyticsResponse {
     maxConsecutiveLosses: number;
     currentWinStreak?: number;
     maxConsecutiveWins?: number;
+    consistencyRulePct?: number;
   };
   equityCurve: Array<{ label: string; date: string; equity: number; drawdownPct: number }>;
   byPair: Array<{ key: string; trades: number; wins: number; netPnl: number; winRate: number; expectancyR: number }>;
@@ -106,6 +107,29 @@ export interface AnalyticsResponse {
   byHoldingBucket?: Array<{ key: string; trades: number; wins: number; netPnl: number; winRate: number; expectancyR: number }>;
   byMindset?: Array<{ key: string; trades: number; wins: number; netPnl: number; winRate: number; expectancyR: number }>;
   rDistribution?: Array<{ key: string; count: number }>;
+  riskDistribution?: Array<{ key: string; count: number }>;
+  feeBreakdown?: {
+    grossBeforeFees: number;
+    commission: number;
+    swap: number;
+    totalFees: number;
+    netAfterFees: number;
+    feeDragPct: number;
+  };
+  excursionProxy?: {
+    avgWinPips: number;
+    avgLossPips: number;
+    avgWinR: number;
+    avgLossR: number;
+    slUtilizationPct: number;
+    tpCapturePct: number;
+  };
+  rBenchmark?: {
+    actualTotalR: number;
+    fixed1R: number;
+    fixed2R: number;
+    fixed3R: number;
+  };
   stepProgression?: Array<{
     step: number;
     id: string;
