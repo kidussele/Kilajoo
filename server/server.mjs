@@ -983,6 +983,99 @@ export async function handleApiRequest(req, res, db, rateLimit) {
       return sendJson(res, 200, { tags });
     }
 
+    if (method === 'POST' && pathname === '/api/strategies/analyze-screenshot') {
+      const imageDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl : '';
+      if (!imageDataUrl.startsWith('data:image/')) {
+        return sendJson(res, 400, { error: 'A valid base64 imageDataUrl is required.' });
+      }
+      const apiKey = process.env.GEMINI_API_KEY || '';
+      if (!apiKey) {
+        return sendJson(res, 503, {
+          ok: false,
+          needsApiKey: true,
+          error:
+            'GEMINI_API_KEY is not configured yet. Add GEMINI_API_KEY to your Vercel Environment Variables (and local .env) to enable automatic AI TradingView screenshot recognition. You can still select and edit concepts manually below.',
+        });
+      }
+
+      const match = imageDataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+      if (!match) {
+        return sendJson(res, 400, { error: 'Invalid base64 image data URL format.' });
+      }
+      const mimeType = match[1];
+      const base64Data = match[2];
+
+      const symbol = String(body.symbol || 'Unknown');
+      const direction = String(body.direction || 'Unknown');
+      const session = String(body.session || 'London');
+      const timeframe = String(body.timeframe || 'M15');
+
+      const prompt = `You are an expert ICT / Smart Money Concepts (SMC) forex trade analyst.
+Analyze this TradingView chart screenshot for a ${direction} trade on ${symbol} (${session} session, ${timeframe} timeframe).
+Return ONLY valid JSON (no markdown fences) with this exact schema:
+{
+  "setupName": "concise primary setup name e.g. MSS + FVG or Liquidity Sweep",
+  "concepts": ["subset of: MSS, BOS, CHoCH, FVG, OB, BB, OTE, Liquidity Sweep, PDH/PDL, Premium/Discount, Asian Session, London Session, New York Session"],
+  "bias": "Bullish | Bearish | Neutral",
+  "session": "London | New York | Tokyo",
+  "timeframe": "detected timeframe or ${timeframe}",
+  "entryReason": "concise 1-2 sentence explanation of the entry structure visible on the chart",
+  "notes": "detailed confluence observations, liquidity target, invalidation, and improvements",
+  "confidence": "High | Medium | Low"
+}
+If a concept is not clearly visible on the chart, do NOT invent it — leave confidence as Low or Medium.`;
+
+      try {
+        const aiRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [
+                {
+                  parts: [
+                    { text: prompt },
+                    { inline_data: { mime_type: mimeType, data: base64Data } },
+                  ],
+                },
+              ],
+              generationConfig: { temperature: 0.2 },
+            }),
+          }
+        );
+
+        if (!aiRes.ok) {
+          const errText = await aiRes.text().catch(() => '');
+          return sendJson(res, 502, { error: `Gemini Vision API error (${aiRes.status}): ${errText.slice(0, 200)}` });
+        }
+
+        const aiJson = await aiRes.json();
+        const rawText = aiJson?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+        const cleaned = rawText.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
+        const parsed = JSON.parse(cleaned);
+
+        return sendJson(res, 200, {
+          ok: true,
+          mode: 'gemini_vision',
+          analysis: {
+            setupName: String(parsed.setupName || 'ICT Setup'),
+            concepts: Array.isArray(parsed.concepts) ? parsed.concepts.map(String) : [],
+            bias: String(parsed.bias || 'Neutral'),
+            session: String(parsed.session || session),
+            timeframe: String(parsed.timeframe || timeframe),
+            entryReason: String(parsed.entryReason || ''),
+            notes: String(parsed.notes || ''),
+            confidence: String(parsed.confidence || 'Medium'),
+          },
+        });
+      } catch (err) {
+        return sendJson(res, 502, {
+          error: `Could not analyze screenshot: ${err instanceof Error ? err.message : String(err)}`,
+        });
+      }
+    }
+
     if (method === 'POST' && pathname === '/api/strategies') {
       const { name, category = 'Custom', description = '' } = body;
       if (!name) return sendJson(res, 400, { error: 'Strategy tag name is required' });

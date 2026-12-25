@@ -11,11 +11,29 @@ interface StrategyTag {
 }
 
 export const KilajoStrategies: React.FC = () => {
-  const { apiFetch, analytics } = useTrading();
+  const { apiFetch, analytics, trades, refreshAll } = useTrading();
   const [tags, setTags] = useState<StrategyTag[]>([]);
   const [name, setName] = useState('');
   const [category, setCategory] = useState('Custom');
   const [description, setDescription] = useState('');
+
+  // TradingView Screenshot Auto-Concept Recognizer State
+  const [selectedTradeId, setSelectedTradeId] = useState('');
+  const [screenshotDataUrl, setScreenshotDataUrl] = useState('');
+  const [analyzing, setAnalyzing] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiConfidence, setAiConfidence] = useState<string | null>(null);
+
+  // Editable Concept Review Fields (human-in-the-loop before saving)
+  const [setupName, setSetupName] = useState('');
+  const [selectedConcepts, setSelectedConcepts] = useState<string[]>([]);
+  const [bias, setBias] = useState('Bullish');
+  const [session, setSession] = useState('London');
+  const [timeframe, setTimeframe] = useState('M15');
+  const [entryReason, setEntryReason] = useState('');
+  const [detailNotes, setDetailNotes] = useState('');
+  const [savingToTrade, setSavingToTrade] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   const loadTags = useCallback(async () => {
     try {
@@ -29,6 +47,157 @@ export const KilajoStrategies: React.FC = () => {
   useEffect(() => {
     void loadTags();
   }, [loadTags]);
+
+  // Auto-load trade screenshot when user selects a trade
+  const handleSelectTrade = (tradeId: string) => {
+    setSelectedTradeId(tradeId);
+    setAiError(null);
+    setAiConfidence(null);
+    const t = trades.find((x) => x.id === tradeId);
+    if (t) {
+      setScreenshotDataUrl(t.screenshot_before || t.screenshot_after || '');
+      setSetupName(t.setup_name || '');
+      setSession(t.session || 'London');
+      setTimeframe(t.timeframe || 'M15');
+      setDetailNotes(t.notes || '');
+      setSelectedConcepts(Array.isArray(t.tags) ? t.tags.map((tg) => tg.name) : []);
+    } else {
+      setScreenshotDataUrl('');
+    }
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setScreenshotDataUrl(reader.result);
+        setAiError(null);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handlePasteImage = (e: React.ClipboardEvent) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of Array.from(items)) {
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (!file) continue;
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') {
+            setScreenshotDataUrl(reader.result);
+            setAiError(null);
+          }
+        };
+        reader.readAsDataURL(file);
+        break;
+      }
+    }
+  };
+
+  const handleAnalyzeScreenshot = async () => {
+    if (!screenshotDataUrl) {
+      setAiError('Select a trade with a screenshot, upload an image, or paste a TradingView screenshot (Ctrl+V).');
+      return;
+    }
+    setAnalyzing(true);
+    setAiError(null);
+    setAiConfidence(null);
+    const t = trades.find((x) => x.id === selectedTradeId);
+
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        analysis: {
+          setupName: string;
+          concepts: string[];
+          bias: string;
+          session: string;
+          timeframe: string;
+          entryReason: string;
+          notes: string;
+          confidence: string;
+        };
+      }>('/api/strategies/analyze-screenshot', {
+        method: 'POST',
+        body: JSON.stringify({
+          imageDataUrl: screenshotDataUrl,
+          tradeId: selectedTradeId || null,
+          symbol: t?.symbol || 'EURUSD',
+          direction: t?.direction || 'LONG',
+          session: t?.session || session,
+          timeframe: t?.timeframe || timeframe,
+        }),
+      });
+      if (res.analysis) {
+        setSetupName(res.analysis.setupName);
+        setSelectedConcepts(res.analysis.concepts);
+        setBias(res.analysis.bias);
+        setSession(res.analysis.session);
+        setTimeframe(res.analysis.timeframe);
+        setEntryReason(res.analysis.entryReason);
+        setDetailNotes(res.analysis.notes);
+        setAiConfidence(res.analysis.confidence);
+      }
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Failed to analyze screenshot.');
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const toggleConcept = (conceptName: string) => {
+    setSelectedConcepts((prev) =>
+      prev.includes(conceptName) ? prev.filter((c) => c !== conceptName) : [...prev, conceptName]
+    );
+  };
+
+  const handleSaveConceptToTrade = async () => {
+    if (!selectedTradeId) {
+      setAiError('Choose a trade from the dropdown to attach these detected concepts.');
+      return;
+    }
+    setSavingToTrade(true);
+    setSavedNotice(null);
+    try {
+      const tagIds = tags
+        .filter((t) => selectedConcepts.some((c) => c.toLowerCase() === t.name.toLowerCase()))
+        .map((t) => t.id);
+
+      const composedNotes = [
+        entryReason ? `Entry Reason: ${entryReason}` : '',
+        `Bias: ${bias}`,
+        selectedConcepts.length > 0 ? `Concepts: ${selectedConcepts.join(', ')}` : '',
+        detailNotes ? `Details: ${detailNotes}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      await apiFetch(`/api/trades/${encodeURIComponent(selectedTradeId)}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          setupName: setupName || selectedConcepts.slice(0, 2).join(' + ') || 'ICT Setup',
+          session,
+          timeframe,
+          notes: composedNotes,
+          screenshotBefore: screenshotDataUrl || undefined,
+          tagIds,
+        }),
+      });
+
+      await refreshAll();
+      setSavedNotice('Concepts & detailed notes saved to trade ✓');
+      window.setTimeout(() => setSavedNotice(null), 3000);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Failed to save concept to trade.');
+    } finally {
+      setSavingToTrade(false);
+    }
+  };
 
   const handleAddTag = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,7 +214,190 @@ export const KilajoStrategies: React.FC = () => {
   const setupStats = analytics?.bySetup || [];
 
   return (
-    <WorkspaceShell title="ICT / SMC Strategy Journal" subtitle="Structured Concept Tagging & Setup Performance">
+    <WorkspaceShell title="ICT / SMC Strategy Journal" subtitle="AI Screenshot Concept Recognition, Tagging & Setup Performance">
+      {/* AI TradingView Screenshot Concept Recognizer */}
+      <article
+        onPaste={handlePasteImage}
+        className="p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-gutter-md"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-title text-title-lg text-light-on-surface flex items-center gap-2">
+              <span className="material-symbols-outlined text-light-primary text-[22px]" aria-hidden="true">auto_awesome</span>
+              <span>TradingView Screenshot Concept Recognizer</span>
+            </h2>
+            <p className="font-body text-[12px] text-light-on-surface-variant">
+              Select a trade (or upload / paste <kbd className="font-mono px-1 rounded bg-light-surface-container">Ctrl+V</kbd> a TradingView chart), auto-detect ICT/SMC concepts, review &amp; edit, then save to your trade.
+            </p>
+          </div>
+          {aiConfidence && (
+            <span className="px-3 py-1 rounded-full bg-[#E6F0FF] text-[#1D6FF2] font-label text-[11px] font-semibold">
+              AI Confidence: {aiConfidence}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+          {/* Left: Trade Selector + Screenshot Upload/Preview */}
+          <div className="lg:col-span-5 flex flex-col gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[11px] text-light-on-surface-variant uppercase">Target Trade</span>
+              <select
+                value={selectedTradeId}
+                onChange={(e) => handleSelectTrade(e.target.value)}
+                className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-mono text-[12px]"
+              >
+                <option value="">Select a trade to tag...</option>
+                {trades.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.opened_at.slice(0, 10)} • {t.symbol} {t.direction} ({t.setup_name || 'Untagged'})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="rounded-2xl border-2 border-dashed border-light-outline-variant bg-[#131722] overflow-hidden min-h-[190px] flex flex-col items-center justify-center relative">
+              {screenshotDataUrl ? (
+                <img
+                  src={screenshotDataUrl}
+                  alt="TradingView chart to analyze"
+                  className="w-full max-h-56 object-contain"
+                />
+              ) : (
+                <div className="p-6 text-center text-[#94A8CE] font-body text-[12px]">
+                  <span className="material-symbols-outlined text-[30px] block mb-1" aria-hidden="true">add_photo_alternate</span>
+                  <span>Paste TradingView screenshot (Ctrl+V) or upload below</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="px-3.5 py-2 rounded-full border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container font-label text-[12px] cursor-pointer">
+                <span>Upload Chart Image</span>
+                <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
+              </label>
+              <button
+                type="button"
+                disabled={analyzing}
+                onClick={() => void handleAnalyzeScreenshot()}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-light-primary hover:bg-light-primary-container text-white font-label text-[12px] disabled:opacity-60"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">psychology</span>
+                <span>{analyzing ? 'Analyzing Chart...' : 'Detect Concepts (AI)'}</span>
+              </button>
+            </div>
+
+            {aiError && (
+              <div className="p-3 rounded-xl bg-warning-container text-on-warning-container font-body text-[12px]">
+                {aiError}
+              </div>
+            )}
+          </div>
+
+          {/* Right: Editable Detected Concept Review */}
+          <div className="lg:col-span-7 flex flex-col gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="flex flex-col gap-1 sm:col-span-2">
+                <span className="font-label text-[11px] text-light-on-surface-variant uppercase">Detected / Editable Setup Name</span>
+                <input
+                  type="text"
+                  value={setupName}
+                  onChange={(e) => setSetupName(e.target.value)}
+                  placeholder="e.g. MSS + FVG Liquidity Sweep"
+                  className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-label"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-label text-[11px] text-light-on-surface-variant uppercase">Market Bias</span>
+                <select value={bias} onChange={(e) => setBias(e.target.value)} className="rounded-xl border-light-outline-variant bg-light-surface-container-low">
+                  <option>Bullish</option>
+                  <option>Bearish</option>
+                  <option>Neutral</option>
+                </select>
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-[11px] text-light-on-surface-variant uppercase">Session</span>
+                  <select value={session} onChange={(e) => setSession(e.target.value)} className="rounded-xl border-light-outline-variant bg-light-surface-container-low">
+                    <option>London</option>
+                    <option>New York</option>
+                    <option>Tokyo</option>
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-[11px] text-light-on-surface-variant uppercase">Timeframe</span>
+                  <input
+                    type="text"
+                    value={timeframe}
+                    onChange={(e) => setTimeframe(e.target.value)}
+                    className="rounded-xl border-light-outline-variant bg-light-surface-container-low font-mono"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <span className="block font-label text-[11px] text-light-on-surface-variant uppercase mb-1.5">
+                ICT / SMC Concepts (Click to toggle / modify)
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {tags.map((t) => {
+                  const active = selectedConcepts.some((c) => c.toLowerCase() === t.name.toLowerCase());
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => toggleConcept(t.name)}
+                      className={`px-3 py-1 rounded-full font-label text-[11px] border transition-colors ${
+                        active
+                          ? 'bg-light-primary text-white border-light-primary'
+                          : 'bg-light-surface-container-low text-light-on-surface border-light-outline-variant hover:border-light-primary'
+                      }`}
+                    >
+                      {active ? '✓ ' : '+ '}{t.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[11px] text-light-on-surface-variant uppercase">Entry Reason (Editable)</span>
+              <input
+                type="text"
+                value={entryReason}
+                onChange={(e) => setEntryReason(e.target.value)}
+                placeholder="e.g. Swept Asian Low, bullish MSS on M5, retraced into FVG..."
+                className="rounded-xl border-light-outline-variant bg-light-surface-container-low"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[11px] text-light-on-surface-variant uppercase">Detailed Chart Analysis &amp; Notes (Editable)</span>
+              <textarea
+                rows={3}
+                value={detailNotes}
+                onChange={(e) => setDetailNotes(e.target.value)}
+                placeholder="Confluences, target liquidity, invalidation, improvements..."
+                className="rounded-xl border-light-outline-variant bg-light-surface-container-low"
+              />
+            </label>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="font-label text-[12px] text-success">{savedNotice || ''}</span>
+              <button
+                type="button"
+                disabled={savingToTrade}
+                onClick={() => void handleSaveConceptToTrade()}
+                className="px-5 py-2.5 rounded-full bg-light-primary hover:bg-light-primary-container text-white font-label text-label-sm shadow-sm disabled:opacity-60"
+              >
+                {savingToTrade ? 'Saving...' : 'Review Confirmed — Save Concept to Trade'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </article>
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg">
         <article className="lg:col-span-7 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-gutter-md">
           <h2 className="font-title text-title-lg text-light-on-surface">ICT &amp; Smart Money Concepts Library ({tags.length})</h2>
