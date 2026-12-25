@@ -23,6 +23,7 @@ export const KilajoStrategies: React.FC = () => {
   const [analyzing, setAnalyzing] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiConfidence, setAiConfidence] = useState<string | null>(null);
+  const [tradeDetection, setTradeDetection] = useState<{ detected: boolean; direction: string } | null>(null);
 
   // Editable Concept Review Fields (human-in-the-loop before saving)
   const [setupName, setSetupName] = useState('');
@@ -107,12 +108,15 @@ export const KilajoStrategies: React.FC = () => {
     setAnalyzing(true);
     setAiError(null);
     setAiConfidence(null);
+    setTradeDetection(null);
     const t = trades.find((x) => x.id === selectedTradeId);
 
     try {
       const res = await apiFetch<{
         ok: boolean;
         analysis: {
+          tradeDetected?: boolean;
+          detectedDirection?: string;
           setupName: string;
           concepts: string[];
           bias: string;
@@ -127,13 +131,17 @@ export const KilajoStrategies: React.FC = () => {
         body: JSON.stringify({
           imageDataUrl: screenshotDataUrl,
           tradeId: selectedTradeId || null,
-          symbol: t?.symbol || 'EURUSD',
-          direction: t?.direction || 'LONG',
-          session: t?.session || session,
-          timeframe: t?.timeframe || timeframe,
+          symbol: t?.symbol || '',
+          direction: t?.direction || '',
+          session: t?.session || '',
+          timeframe: t?.timeframe || '',
         }),
       });
       if (res.analysis) {
+        setTradeDetection({
+          detected: Boolean(res.analysis.tradeDetected),
+          direction: res.analysis.detectedDirection || 'NONE',
+        });
         setSetupName(res.analysis.setupName);
         setSelectedConcepts(res.analysis.concepts);
         setBias(res.analysis.bias);
@@ -250,11 +258,28 @@ export const KilajoStrategies: React.FC = () => {
               Select a trade (or upload / paste <kbd className="font-mono px-1 rounded bg-light-surface-container">Ctrl+V</kbd> a TradingView chart), auto-detect ICT/SMC concepts, review &amp; edit, then save to your trade.
             </p>
           </div>
-          {aiConfidence && (
-            <span className="px-3 py-1 rounded-full bg-[#E6F0FF] text-[#1D6FF2] font-label text-[11px] font-semibold">
-              AI Confidence: {aiConfidence}
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {tradeDetection && (
+              <span
+                className={`px-3 py-1 rounded-full font-label text-[11px] font-bold ${
+                  tradeDetection.detected
+                    ? tradeDetection.direction === 'LONG'
+                      ? 'bg-success-container text-on-success-container'
+                      : 'bg-light-error-container text-light-on-error-container'
+                    : 'bg-warning-container text-on-warning-container'
+                }`}
+              >
+                {tradeDetection.detected
+                  ? `Trade Detected: ${tradeDetection.direction}`
+                  : 'No Trade Detected in Chart'}
+              </span>
+            )}
+            {aiConfidence && (
+              <span className="px-3 py-1 rounded-full bg-[#E6F0FF] text-[#1D6FF2] font-label text-[11px] font-semibold">
+                AI Confidence: {aiConfidence}
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
@@ -342,6 +367,7 @@ export const KilajoStrategies: React.FC = () => {
                     <option>London</option>
                     <option>New York</option>
                     <option>Tokyo</option>
+                    <option>Unknown</option>
                   </select>
                 </label>
                 <label className="flex flex-col gap-1">

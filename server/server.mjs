@@ -1005,25 +1005,45 @@ export async function handleApiRequest(req, res, db, rateLimit) {
       const mimeType = match[1];
       const base64Data = match[2];
 
-      const symbol = String(body.symbol || 'Unknown');
-      const direction = String(body.direction || 'Unknown');
-      const session = String(body.session || 'London');
-      const timeframe = String(body.timeframe || 'M15');
+      const hasLinkedTrade = Boolean(body.tradeId);
+      const symbol = hasLinkedTrade ? String(body.symbol || '') : '';
+      const direction = hasLinkedTrade ? String(body.direction || '') : '';
+      const session = hasLinkedTrade ? String(body.session || '') : '';
+      const timeframe = hasLinkedTrade ? String(body.timeframe || '') : '';
 
-      const prompt = `You are an expert ICT / Smart Money Concepts (SMC) forex trade analyst.
-Analyze this TradingView chart screenshot for a ${direction} trade on ${symbol} (${session} session, ${timeframe} timeframe).
+      const contextLine = hasLinkedTrade
+        ? `Linked trade metadata from journal (use only to verify against the chart): ${direction} ${symbol}, session ${session}, timeframe ${timeframe}.`
+        : `No journal trade is linked. Do NOT assume a trade, direction, pair, or session unless it is VISUALLY visible in the screenshot.`;
+
+      const prompt = `You are a strict, factual TradingView chart verifier and ICT/SMC analyst.
+${contextLine}
+
+CRITICAL RULES (ZERO HALLUCINATION):
+1. First inspect whether an ACTUAL trade exists in the image: look for a TradingView Long/Short Position Tool (green/red profit/stop box), entry/SL/TP horizontal order lines, or Buy/Sell execution arrows/markers.
+   - A plain gray rectangle, trendline, or empty chart is NOT a trade!
+   - If NO Long/Short position tool and NO execution markers exist on the chart, you MUST set:
+     "tradeDetected": false
+     "detectedDirection": "NONE"
+     "setupName": "No Trade Detected"
+     "concepts": []
+     "entryReason": "No executed trade or Long/Short position tool is visible in this chart screenshot."
+2. Do NOT speculate, predict future price, or give probability advice (never say "high-probability long entry" or "would provide a setup").
+3. Report ONLY what is literally visible in the screenshot (visible pair header, visible timeframe, visible drawn boxes/zones, visible price movement).
+4. Include a concept in "concepts" ONLY if it is clearly and unmistakably visible on the chart. Do NOT add sessions (London/New York/Asian) unless the exact timestamps on the bottom axis confirm it.
+
 Return ONLY valid JSON (no markdown fences) with this exact schema:
 {
-  "setupName": "concise primary setup name e.g. MSS + FVG or Liquidity Sweep",
-  "concepts": ["subset of: MSS, BOS, CHoCH, FVG, OB, BB, OTE, Liquidity Sweep, PDH/PDL, Premium/Discount, Asian Session, London Session, New York Session"],
+  "tradeDetected": true | false,
+  "detectedDirection": "LONG | SHORT | NONE",
+  "setupName": "concise factual setup name or 'No Trade Detected'",
+  "concepts": ["strictly visible items only from: MSS, BOS, CHoCH, FVG, OB, BB, OTE, Liquidity Sweep, PDH/PDL, Premium/Discount, Asian Session, London Session, New York Session"],
   "bias": "Bullish | Bearish | Neutral",
-  "session": "London | New York | Tokyo",
-  "timeframe": "detected timeframe or ${timeframe}",
-  "entryReason": "concise 1-2 sentence explanation of the entry structure visible on the chart",
-  "notes": "detailed confluence observations, liquidity target, invalidation, and improvements",
+  "session": "London | New York | Tokyo | Unknown",
+  "timeframe": "exact timeframe visible in chart header (e.g. M5, M15, H1) or Unknown",
+  "entryReason": "factual statement of entry visible on chart, or explicitly state no trade is visible",
+  "notes": "objective visual observations of what IS visible on the chart (pair, timeframe, drawn zones, candles) — NO predictions or hypothetical trade advice",
   "confidence": "High | Medium | Low"
-}
-If a concept is not clearly visible on the chart, do NOT invent it — leave confidence as Low or Medium.`;
+}`;
 
       try {
         const models = ['gemini-3.8-flash', 'gemini-3.8-flash-lite', 'gemini-2.5-flash'];
@@ -1036,7 +1056,7 @@ If a concept is not clearly visible on the chart, do NOT invent it — leave con
               ],
             },
           ],
-          generationConfig: { temperature: 0.2 },
+          generationConfig: { temperature: 0.1 },
         });
 
         let aiRes = null;
@@ -1069,18 +1089,24 @@ If a concept is not clearly visible on the chart, do NOT invent it — leave con
         const rawText = aiJson?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
         const cleaned = rawText.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
         const parsed = JSON.parse(cleaned);
+        const tradeDetected = Boolean(parsed.tradeDetected);
 
         return sendJson(res, 200, {
           ok: true,
           mode: 'gemini_vision',
           modelUsed,
           analysis: {
-            setupName: String(parsed.setupName || 'ICT Setup'),
-            concepts: Array.isArray(parsed.concepts) ? parsed.concepts.map(String) : [],
+            tradeDetected,
+            detectedDirection: tradeDetected ? String(parsed.detectedDirection || 'NONE') : 'NONE',
+            setupName: tradeDetected ? String(parsed.setupName || 'Unclassified Setup') : 'No Trade Detected',
+            concepts: tradeDetected && Array.isArray(parsed.concepts) ? parsed.concepts.map(String) : [],
             bias: String(parsed.bias || 'Neutral'),
-            session: String(parsed.session || session),
-            timeframe: String(parsed.timeframe || timeframe),
-            entryReason: String(parsed.entryReason || ''),
+            session: String(parsed.session || 'Unknown'),
+            timeframe: String(parsed.timeframe || 'Unknown'),
+            entryReason: String(
+              parsed.entryReason ||
+                (tradeDetected ? '' : 'No executed trade or Long/Short position tool is visible in this chart screenshot.')
+            ),
             notes: String(parsed.notes || ''),
             confidence: String(parsed.confidence || 'Medium'),
           },
