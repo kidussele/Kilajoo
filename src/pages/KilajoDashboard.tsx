@@ -1,13 +1,52 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { WorkspaceShell } from '../components/WorkspaceShell';
 import { useTrading } from '../context/TradingContext';
 
+interface PropFirmDashItem {
+  id: string;
+  account_id: string | null;
+  account_label: string;
+  netPnl: number;
+  profitTargetAmt: number;
+  profitProgressPct: number;
+  dailyLimitAmt: number;
+  dailyLossRemainingAmt: number;
+  dailyLossUsedPct: number;
+  max_drawdown_pct: number;
+  min_trading_days: number;
+  tradingDaysCompleted: number;
+  computedStatus: string;
+}
+
 export const KilajoDashboard: React.FC = () => {
-  const { accounts, trades, analytics, apiOnline, seedDemo, clearDemo, selectedAccountId } = useTrading();
+  const { accounts, trades, analytics, apiFetch, apiOnline, seedDemo, clearDemo, selectedAccountId } = useTrading();
   const [dateRange, setDateRange] = useState<'ALL' | '7D' | '30D' | '90D'>('ALL');
+  const [chartTab, setChartTab] = useState<'curve' | 'pair' | 'session'>('curve');
   const [activityView, setActivityView] = useState<'cards' | 'table'>('cards');
+  const [propFirms, setPropFirms] = useState<PropFirmDashItem[]>([]);
+  const [resetCountdown, setResetCountdown] = useState('');
   const [busyDemo, setBusyDemo] = useState(false);
+
+  useEffect(() => {
+    apiFetch<{ propFirms: PropFirmDashItem[] }>('/api/prop-firms?accountId=ALL')
+      .then((res) => setPropFirms(res.propFirms || []))
+      .catch(() => {});
+  }, [apiFetch, accounts.length, trades.length]);
+
+  useEffect(() => {
+    const updateCountdown = () => {
+      const now = new Date();
+      const nextUtcMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0);
+      const diffSec = Math.max(0, Math.floor((nextUtcMidnight - now.getTime()) / 1000));
+      const h = Math.floor(diffSec / 3600);
+      const m = Math.floor((diffSec % 3600) / 60);
+      setResetCountdown(`${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m`);
+    };
+    updateCountdown();
+    const id = window.setInterval(updateCountdown, 30000);
+    return () => window.clearInterval(id);
+  }, []);
   const [cursorHover, setCursorHover] = useState<{
     x: number;
     y: number;
@@ -70,6 +109,25 @@ export const KilajoDashboard: React.FC = () => {
   const winRate = summary?.winRate ?? 0;
   const donutDash = 131.95;
   const donutOffset = donutDash - (donutDash * Math.min(100, winRate)) / 100;
+
+  // Today's Execution & Discipline Telemetry
+  const todayStats = useMemo(() => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const todays = trades.filter((t) => (t.closed_at || t.opened_at || '').startsWith(todayStr));
+    const dailyPnl = todays.reduce((s, t) => s + Number(t.net_pnl || 0), 0);
+    const dailyPct = totalBalance > 0 ? (dailyPnl / totalBalance) * 100 : 0;
+    const ruleBreaks = todays.filter((t) => !(t.stop_loss != null && Number(t.stop_loss) > 0)).length;
+    const aPlusCount = todays.filter((t) => Boolean(t.setup_name && t.setup_name.trim())).length;
+    const adherencePct = todays.length > 0 ? Math.round((aPlusCount / todays.length) * 100) : 100;
+    return { count: todays.length, dailyPnl, dailyPct, ruleBreaks, adherencePct };
+  }, [trades, totalBalance]);
+
+  const activePropLimitPct = useMemo(() => {
+    const matched = propFirms.find((p) => p.account_id === selectedAccountId) || propFirms[0];
+    return matched?.max_drawdown_pct ?? 10;
+  }, [propFirms, selectedAccountId]);
+
+  const totalFees = Number(((summary?.totalCommission ?? 0) + (summary?.totalSwap ?? 0)).toFixed(2));
 
   return (
     <WorkspaceShell title="Overview Dashboard" subtitle="Real-time Portfolio, Equity & Performance">
@@ -159,7 +217,7 @@ export const KilajoDashboard: React.FC = () => {
             </p>
             <span className="font-body text-[11px] text-light-on-surface-variant">
               Return {(summary?.returnPct || 0) >= 0 ? '+' : ''}
-              {summary?.returnPct || 0}% • Max DD -{summary?.maxDrawdownPct || 0}%
+              {summary?.returnPct || 0}% • Max DD -{summary?.maxDrawdownPct || 0}% / -{activePropLimitPct}%
             </span>
           </div>
           <span
@@ -182,7 +240,7 @@ export const KilajoDashboard: React.FC = () => {
               {winRate}% <span className="text-[13px] font-semibold text-light-primary">• PF {summary?.profitFactor || 0}</span>
             </p>
             <span className="font-body text-[11px] text-light-on-surface-variant">
-              {summary?.winningTrades || 0}W / {summary?.losingTrades || 0}L / {summary?.breakEvenTrades || 0}BE
+              {summary?.winningTrades || 0}W/{summary?.losingTrades || 0}L • Avg ${summary?.avgWin ?? 0} / ${summary?.avgLoss ?? 0}
             </span>
           </div>
           <svg viewBox="0 0 56 56" className="w-12 h-12 shrink-0 -rotate-90" aria-hidden="true">
@@ -209,7 +267,7 @@ export const KilajoDashboard: React.FC = () => {
               {summary?.avgR || 0}R
             </p>
             <span className="font-body text-[11px] text-light-on-surface-variant">
-              ${summary?.expectancyDollar || 0}/trade • {summary?.totalTrades || 0} trades
+              ${summary?.expectancyDollar || 0}/tr • Fees ${totalFees.toFixed(2)}
             </span>
           </div>
           <span className="w-11 h-11 rounded-2xl bg-light-secondary-container text-light-secondary flex items-center justify-center shrink-0">
@@ -218,39 +276,96 @@ export const KilajoDashboard: React.FC = () => {
         </article>
       </div>
 
-      {/* Equity Curve + Connected Accounts */}
+      {/* Slim Today's Execution & Discipline Strip */}
+      <div className="px-gutter-lg py-2.5 rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-wrap items-center justify-between gap-gutter-md text-[12px]">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+          <span className="font-label text-[11px] uppercase tracking-wider text-light-primary font-bold flex items-center gap-1.5">
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">today</span>
+            <span>Today&apos;s Execution</span>
+          </span>
+          <span className="font-mono">
+            Trades:{' '}
+            <strong className={todayStats.count >= 3 ? 'text-warning' : 'text-light-on-surface'}>
+              {todayStats.count} / 3 max
+            </strong>
+          </span>
+          <span className="font-mono">
+            Daily P&amp;L:{' '}
+            <strong className={todayStats.dailyPnl >= 0 ? 'text-success' : 'text-light-error'}>
+              {todayStats.dailyPnl >= 0 ? '+' : '-'}${Math.abs(todayStats.dailyPnl).toFixed(2)} ({todayStats.dailyPct >= 0 ? '+' : ''}{todayStats.dailyPct.toFixed(2)}%)
+            </strong>
+          </span>
+          <span className="font-mono">
+            Rule Breaks:{' '}
+            <strong className={todayStats.ruleBreaks > 0 ? 'text-light-error' : 'text-success'}>
+              {todayStats.ruleBreaks}
+            </strong>
+          </span>
+          <span className="font-mono hidden sm:inline">
+            Tagged Setups:{' '}
+            <strong className="text-light-primary">{todayStats.adherencePct}%</strong>
+          </span>
+        </div>
+        <span className="font-mono text-[11px] text-light-on-surface-variant">
+          Daily Reset: <strong>{resetCountdown || '--h --m'}</strong>
+        </span>
+      </div>
+
+      {/* Equity Curve (Tabbed with Pair & Session) + Connected Accounts */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
         <article className="lg:col-span-8 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col justify-between gap-gutter-md">
           <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
-            <div>
-              <h2 className="font-title text-title-lg text-light-on-surface">Equity Curve</h2>
-              <p className="font-body text-body-sm text-light-on-surface-variant">
-                Computed from {summary?.totalTrades || 0} recorded trade(s) • Hover curve to inspect equity
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-3">
               <div className="flex items-center gap-1 bg-light-surface-container-low p-1 rounded-full border border-light-outline-variant">
-                {(['ALL', '7D', '30D', '90D'] as const).map((r) => (
+                {(
+                  [
+                    { id: 'curve', label: 'Equity Curve' },
+                    { id: 'pair', label: 'By Pair' },
+                    { id: 'session', label: 'By Session' },
+                  ] as const
+                ).map((t) => (
                   <button
-                    key={r}
+                    key={t.id}
                     type="button"
-                    onClick={() => setDateRange(r)}
+                    onClick={() => setChartTab(t.id)}
                     className={`px-3 py-1 rounded-full font-label text-[11px] transition-colors ${
-                      dateRange === r ? 'bg-light-primary text-white' : 'text-light-on-surface-variant'
+                      chartTab === t.id ? 'bg-light-primary text-white' : 'text-light-on-surface-variant hover:text-light-on-surface'
                     }`}
                   >
-                    {r}
+                    {t.label}
                   </button>
                 ))}
               </div>
+              <span className="hidden sm:inline font-body text-[12px] text-light-on-surface-variant">
+                {summary?.totalTrades || 0} closed trade(s)
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              {chartTab === 'curve' && (
+                <div className="flex items-center gap-1 bg-light-surface-container-low p-1 rounded-full border border-light-outline-variant">
+                  {(['ALL', '7D', '30D', '90D'] as const).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setDateRange(r)}
+                      className={`px-2.5 py-1 rounded-full font-label text-[11px] transition-colors ${
+                        dateRange === r ? 'bg-light-primary text-white' : 'text-light-on-surface-variant'
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+              )}
               <Link to="/analytics" className="hidden sm:inline-flex font-label text-[12px] text-light-primary hover:underline">
                 Full Analytics →
               </Link>
             </div>
           </div>
 
-          {curveGeom ? (
-            <div className="relative w-full">
+          {chartTab === 'curve' ? (
+            curveGeom ? (
+              <div className="relative w-full">
               <svg
                 viewBox="0 0 640 195"
                 className="w-full h-56 cursor-crosshair select-none"
@@ -334,10 +449,51 @@ export const KilajoDashboard: React.FC = () => {
                 </div>
               )}
             </div>
+            ) : (
+              <div className="h-56 rounded-xl bg-light-surface-container-low flex items-center justify-center font-body text-body-sm text-light-on-surface-variant">
+                Record or sync at least 1 closed trade to plot your live equity curve.
+              </div>
+            )
           ) : (
-            <div className="h-56 rounded-xl bg-light-surface-container-low flex items-center justify-center font-body text-body-sm text-light-on-surface-variant">
-              Record or sync at least 1 closed trade to plot your live equity curve.
-            </div>
+            (() => {
+              const items = chartTab === 'pair' ? analytics?.byPair || [] : analytics?.bySession || [];
+              if (items.length === 0) {
+                return (
+                  <div className="h-56 rounded-xl bg-light-surface-container-low flex items-center justify-center font-body text-body-sm text-light-on-surface-variant">
+                    No {chartTab === 'pair' ? 'pair' : 'session'} data recorded yet.
+                  </div>
+                );
+              }
+              const maxAbs = Math.max(1, ...items.map((x) => Math.abs(x.netPnl)));
+              return (
+                <div className="flex flex-col justify-center gap-3 min-h-[224px]">
+                  {items.slice(0, 6).map((item) => {
+                    const widthPct = Math.max(6, Math.round((Math.abs(item.netPnl) / maxAbs) * 100));
+                    return (
+                      <div key={item.key} className="flex flex-col gap-1">
+                        <div className="flex items-center justify-between text-[12px]">
+                          <span className="font-label font-semibold text-light-on-surface">
+                            {item.key}{' '}
+                            <span className="font-mono font-normal text-light-on-surface-variant">
+                              ({item.trades} trades • {item.winRate}% WR)
+                            </span>
+                          </span>
+                          <span className={`font-mono font-bold ${item.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
+                            {item.netPnl >= 0 ? '+' : '-'}${Math.abs(item.netPnl).toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="w-full h-3 rounded-full bg-light-surface-container overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${item.netPnl >= 0 ? 'bg-success' : 'bg-light-error'}`}
+                            style={{ width: `${widthPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()
           )}
         </article>
 
@@ -362,32 +518,79 @@ export const KilajoDashboard: React.FC = () => {
             <div className="flex flex-col gap-gutter-sm">
               {visibleAccounts.map((acc) => {
                 const isConnected = acc.status === 'connected';
+                const pf = propFirms.find((p) => p.account_id === acc.id);
+                const passed = pf && pf.profitProgressPct >= 100;
                 return (
                   <div
                     key={acc.id}
-                    className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant hover:border-light-primary/40 transition-colors flex items-center justify-between gap-2"
+                    className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant hover:border-light-primary/40 transition-colors flex flex-col gap-2.5"
                   >
-                    <div className="min-w-0 flex items-start gap-2.5">
-                      <span
-                        className={`mt-1.5 w-2.5 h-2.5 rounded-full shrink-0 ${
-                          isConnected ? 'bg-success shadow-[0_0_8px_rgba(0,109,48,0.5)]' : 'bg-warning'
-                        }`}
-                      />
-                      <div className="min-w-0">
-                        <p className="font-label text-label-sm font-semibold text-light-on-surface truncate">{acc.label}</p>
-                        <p className="font-mono text-[11px] text-light-on-surface-variant truncate">
-                          {acc.broker_name} • #{acc.account_number}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex items-start gap-2.5">
+                        <span
+                          className={`mt-1.5 w-2.5 h-2.5 rounded-full shrink-0 ${
+                            isConnected ? 'bg-success shadow-[0_0_8px_rgba(0,109,48,0.5)]' : 'bg-warning'
+                          }`}
+                        />
+                        <div className="min-w-0">
+                          <p className="font-label text-label-sm font-semibold text-light-on-surface truncate">{acc.label}</p>
+                          <p className="font-mono text-[11px] text-light-on-surface-variant truncate">
+                            {acc.broker_name} • #{acc.account_number}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="font-mono text-mono-sm font-bold text-success tabular-nums">
+                          ${Number(acc.current_equity).toLocaleString('en-US', { minimumFractionDigits: 2 })}
                         </p>
+                        <span className="font-mono text-[10px] uppercase text-light-on-surface-variant">
+                          Bal ${Number(acc.current_balance).toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                        </span>
                       </div>
                     </div>
-                    <div className="text-right shrink-0">
-                      <p className="font-mono text-mono-sm font-bold text-success tabular-nums">
-                        ${Number(acc.current_equity).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                      </p>
-                      <span className="font-mono text-[10px] uppercase text-light-on-surface-variant">
-                        Bal ${Number(acc.current_balance).toLocaleString('en-US', { maximumFractionDigits: 0 })}
-                      </span>
-                    </div>
+
+                    {pf && (
+                      <div className="flex flex-col gap-1.5 pt-2 border-t border-light-outline-variant/60 text-[10px] font-mono">
+                        {/* Daily DD Left */}
+                        <div className="flex flex-col gap-0.5">
+                          <div className="flex justify-between text-light-on-surface-variant">
+                            <span>Daily DD Left ({resetCountdown || '--'})</span>
+                            <strong className="text-light-on-surface">
+                              ${pf.dailyLossRemainingAmt.toFixed(0)} / ${pf.dailyLimitAmt.toFixed(0)}
+                            </strong>
+                          </div>
+                          <div className="w-full h-1.5 rounded-full bg-light-surface-container overflow-hidden">
+                            <div
+                              className="h-full bg-light-primary rounded-full"
+                              style={{ width: `${Math.max(0, 100 - Math.min(100, pf.dailyLossUsedPct))}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Profit Target */}
+                        <div className="flex flex-col gap-0.5">
+                          <div className="flex justify-between text-light-on-surface-variant">
+                            <span>Profit Target {passed ? '• Passed ✓' : ''}</span>
+                            <strong className={pf.netPnl >= 0 ? 'text-success' : 'text-light-error'}>
+                              {pf.netPnl >= 0 ? '+' : '-'}${Math.abs(pf.netPnl).toFixed(0)} / ${pf.profitTargetAmt.toFixed(0)} ({pf.profitProgressPct}%)
+                            </strong>
+                          </div>
+                          <div className="w-full h-1.5 rounded-full bg-light-surface-container overflow-hidden">
+                            <div
+                              className="h-full bg-success rounded-full"
+                              style={{ width: `${Math.min(100, pf.profitProgressPct)}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex justify-between text-light-on-surface-variant pt-0.5">
+                          <span>Min Trading Days</span>
+                          <strong className="text-light-on-surface">
+                            {pf.tradingDaysCompleted} / {pf.min_trading_days} days
+                          </strong>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
