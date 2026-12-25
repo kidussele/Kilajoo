@@ -118,6 +118,77 @@ export interface AnalyticsResponse {
     drawdownPct: number;
     runningWinRate: number;
   }>;
+  bySetupDetailed?: Array<{
+    key: string;
+    trades: number;
+    wins: number;
+    losses: number;
+    winRate: number;
+    profitFactor: number;
+    avgRR: number;
+    expectancyDollar: number;
+    expectancyR: number;
+    grossProfit: number;
+    grossLoss: number;
+    netPnl: number;
+  }>;
+  riskIntelligence?: {
+    slCoveragePct: number;
+    tpCoveragePct: number;
+    avgPlannedRR: number;
+    avgRealizedRR: number;
+    captureEfficiencyPct: number;
+    earlyExitCount: number;
+    noSlCount: number;
+    riskConsistencyScore: number;
+    riskOfRuinPct: number;
+    consecutiveLossProbPct: number;
+    sampleConfidence: 'Low' | 'Moderate' | 'High';
+  };
+  behavioral?: {
+    disciplineScore: number;
+    patienceScore: number;
+    ruleViolations: number;
+    revengeTrades: number;
+    revengePnl: number;
+    fomoTrades: number;
+    fomoPnl: number;
+    overtradingDays: number;
+  };
+  dayHourHeatmap?: {
+    days: string[];
+    blocks: string[];
+    cells: Array<{ day: string; block: string; trades: number; winRate: number; netPnl: number }>;
+  };
+  drawdownPeriods?: Array<{
+    startLabel: string;
+    troughLabel: string;
+    endLabel: string;
+    depthAmt: number;
+    depthPct: number;
+    durationTrades: number;
+    recovered: boolean;
+  }>;
+  monteCarlo?: {
+    simulations: number;
+    horizonTrades: number;
+    startEquity: number;
+    p10Equity: number;
+    medianEndingEquity: number;
+    p90Equity: number;
+    ruinProbPct: number;
+    samplePaths: number[][];
+  } | null;
+  aiInsights?: Array<{
+    id: string;
+    severity: 'HIGH' | 'MEDIUM' | 'INFO';
+    category: string;
+    title: string;
+    summary: string;
+    action: string;
+    metricLabel: string;
+    tone: 'positive' | 'warning' | 'negative';
+  }>;
 }
 
 interface TradingContextValue {

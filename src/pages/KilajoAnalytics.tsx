@@ -60,6 +60,13 @@ export const KilajoAnalytics: React.FC = () => {
   const byHoldingBucket = data?.byHoldingBucket || [];
   const byMindset = data?.byMindset || [];
   const bySetup = data?.bySetup || [];
+  const bySetupDetailed = data?.bySetupDetailed || [];
+  const riskIntel = data?.riskIntelligence;
+  const behavioral = data?.behavioral;
+  const heatmap = data?.dayHourHeatmap;
+  const ddPeriods = data?.drawdownPeriods || [];
+  const monteCarlo = data?.monteCarlo;
+  const aiInsights = data?.aiInsights || [];
   const byTimeframe = data?.byTimeframe || [];
   const rDist = data?.rDistribution || [];
   const steps = data?.stepProgression || [];
@@ -885,6 +892,384 @@ export const KilajoAnalytics: React.FC = () => {
           </div>
         </article>
       </div>
+
+      {/* AI Trading Performance Coach */}
+      {aiInsights.length > 0 && (
+        <section id="ai-coach" className="flex flex-col gap-gutter-md">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-title text-title-lg text-light-on-surface flex items-center gap-2">
+                <span className="material-symbols-outlined text-light-primary text-[22px]" aria-hidden="true">auto_awesome</span>
+                <span>AI Trading Review &amp; Action Plan</span>
+              </h2>
+              <p className="font-body text-[12px] text-light-on-surface-variant">
+                Evidence-based insights generated strictly from your recorded trades
+                {riskIntel ? ` • Sample confidence: ${riskIntel.sampleConfidence} (${s?.totalTrades ?? 0} trades)` : ''}
+              </p>
+            </div>
+            {riskIntel && riskIntel.sampleConfidence === 'Low' && (
+              <span className="px-3 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-[11px]">
+                Small sample (&lt;30 trades) — treat stats carefully
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+            {aiInsights.map((ins) => {
+              const iconBg =
+                ins.tone === 'positive'
+                  ? 'bg-success-container text-success'
+                  : ins.tone === 'negative'
+                  ? 'bg-light-error-container text-light-error'
+                  : 'bg-warning-container text-warning';
+              const iconName =
+                ins.tone === 'positive' ? 'trending_up' : ins.tone === 'negative' ? 'trending_down' : 'warning';
+              const sevCls =
+                ins.severity === 'HIGH'
+                  ? 'bg-light-error-container text-light-on-error-container'
+                  : ins.severity === 'MEDIUM'
+                  ? 'bg-warning-container text-on-warning-container'
+                  : 'bg-[#E6F0FF] text-[#1D6FF2]';
+
+              return (
+                <article
+                  key={ins.id}
+                  className="p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <span className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${iconBg}`}>
+                        <span className="material-symbols-outlined text-[20px]" aria-hidden="true">{iconName}</span>
+                      </span>
+                      <div>
+                        <span className="font-label text-[10px] text-light-on-surface-variant uppercase">{ins.category}</span>
+                        <h3 className="font-title text-title-md text-light-on-surface">{ins.title}</h3>
+                      </div>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full font-label text-[10px] font-bold shrink-0 ${sevCls}`}>
+                      {ins.severity}
+                    </span>
+                  </div>
+
+                  <p className="font-body text-body-sm text-light-on-surface-variant">{ins.summary}</p>
+
+                  <div className="pt-2 border-t border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] font-semibold text-light-primary">{ins.metricLabel}</span>
+                    <span className="font-body text-[11px] text-light-on-surface">
+                      <strong>Next:</strong> {ins.action}
+                    </span>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Behavioral Intelligence */}
+      {behavioral && (
+        <section id="behavioral-intel" className="p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-gutter-md">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-title text-title-lg text-light-on-surface">Behavioral Intelligence</h2>
+              <p className="font-body text-[12px] text-light-on-surface-variant">Automated psychology, discipline &amp; tilt diagnostics from trade execution</p>
+            </div>
+            <Link to="/psychology" className="font-label text-[12px] text-light-primary hover:underline">
+              Open Psychology Control →
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-gutter-sm">
+            <div className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
+              <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Discipline Score</span>
+              <p className="font-mono text-title-lg font-bold text-light-primary mt-0.5">{behavioral.disciplineScore}/100</p>
+            </div>
+            <div className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
+              <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Patience Score</span>
+              <p className="font-mono text-title-lg font-bold text-success mt-0.5">{behavioral.patienceScore}/100</p>
+            </div>
+            <div className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
+              <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Rule Violations</span>
+              <p className={`font-mono text-title-lg font-bold mt-0.5 ${behavioral.ruleViolations > 0 ? 'text-light-error' : 'text-success'}`}>
+                {behavioral.ruleViolations}
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
+              <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Revenge Trades</span>
+              <p className={`font-mono text-title-lg font-bold mt-0.5 ${behavioral.revengeTrades > 0 ? 'text-light-error' : 'text-light-on-surface'}`}>
+                {behavioral.revengeTrades}
+              </p>
+              <span className="font-mono text-[10px] text-light-on-surface-variant">
+                {behavioral.revengePnl >= 0 ? '+' : '-'}${Math.abs(behavioral.revengePnl).toFixed(0)}
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
+              <span className="font-label text-[10px] text-light-on-surface-variant uppercase">FOMO / No-SL</span>
+              <p className={`font-mono text-title-lg font-bold mt-0.5 ${behavioral.fomoTrades > 0 ? 'text-warning' : 'text-light-on-surface'}`}>
+                {behavioral.fomoTrades}
+              </p>
+              <span className="font-mono text-[10px] text-light-on-surface-variant">
+                {behavioral.fomoPnl >= 0 ? '+' : '-'}${Math.abs(behavioral.fomoPnl).toFixed(0)}
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
+              <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Overtrading Days</span>
+              <p className={`font-mono text-title-lg font-bold mt-0.5 ${behavioral.overtradingDays > 0 ? 'text-warning' : 'text-light-on-surface'}`}>
+                {behavioral.overtradingDays}
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Strategy & Setup Performance Table */}
+      {bySetupDetailed.length > 0 && (
+        <section id="setup-performance" className="overflow-x-auto rounded-2xl border border-light-outline-variant bg-light-surface-container-lowest shadow-sm">
+          <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex items-center justify-between">
+            <div>
+              <h2 className="font-title text-title-md text-light-on-surface">Strategy &amp; Setup Performance</h2>
+              <p className="font-body text-[12px] text-light-on-surface-variant">Discover which ICT / SMC setups generate consistent expectancy</p>
+            </div>
+          </div>
+          <table className="w-full text-left border-collapse">
+            <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
+              <tr>
+                <th className="px-gutter-lg py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase">Setup</th>
+                <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">Trades</th>
+                <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">Win Rate</th>
+                <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">Profit Factor</th>
+                <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">Avg R:R</th>
+                <th className="px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">Expectancy</th>
+                <th className="px-gutter-lg py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase text-right">Net P&amp;L</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-light-outline-variant">
+              {bySetupDetailed.map((st) => (
+                <tr key={st.key} className="hover:bg-light-surface-container-low">
+                  <td className="px-gutter-lg py-3 font-label font-semibold text-light-on-surface">{st.key}</td>
+                  <td className="px-gutter-md py-3 font-mono text-right">{st.trades}</td>
+                  <td className="px-gutter-md py-3 font-mono text-right">{st.winRate}%</td>
+                  <td className="px-gutter-md py-3 font-mono text-right text-light-primary font-semibold">{st.profitFactor}</td>
+                  <td className={`px-gutter-md py-3 font-mono text-right font-semibold ${st.avgRR >= 0 ? 'text-success' : 'text-light-error'}`}>
+                    {st.avgRR >= 0 ? '+' : ''}{st.avgRR}R
+                  </td>
+                  <td className={`px-gutter-md py-3 font-mono text-right ${st.expectancyDollar >= 0 ? 'text-success' : 'text-light-error'}`}>
+                    {st.expectancyDollar >= 0 ? '+' : '-'}${Math.abs(st.expectancyDollar).toFixed(2)}
+                  </td>
+                  <td className={`px-gutter-lg py-3 font-mono font-bold text-right ${st.netPnl >= 0 ? 'text-success' : 'text-light-error'}`}>
+                    {st.netPnl >= 0 ? '+' : '-'}${Math.abs(st.netPnl).toFixed(2)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {/* Risk Intelligence & Entry/Exit Quality + Drawdown Recovery */}
+      {riskIntel && (
+        <section id="risk-intel" className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg">
+          <article className="lg:col-span-7 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-gutter-md">
+            <div>
+              <h2 className="font-title text-title-md text-light-on-surface">Risk &amp; Execution Quality Intelligence</h2>
+              <p className="font-body text-[12px] text-light-on-surface-variant">Planned vs realized execution, SL/TP coverage &amp; risk probabilities</p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-gutter-sm">
+              <div className="p-3 rounded-xl bg-light-surface-container-low">
+                <span className="font-label text-[10px] text-light-on-surface-variant uppercase">SL Coverage</span>
+                <p className="font-mono text-title-md font-bold text-light-on-surface mt-0.5">{riskIntel.slCoveragePct}%</p>
+                <span className="font-mono text-[10px] text-light-on-surface-variant">{riskIntel.noSlCount} without SL</span>
+              </div>
+              <div className="p-3 rounded-xl bg-light-surface-container-low">
+                <span className="font-label text-[10px] text-light-on-surface-variant uppercase">TP Coverage</span>
+                <p className="font-mono text-title-md font-bold text-light-on-surface mt-0.5">{riskIntel.tpCoveragePct}%</p>
+                <span className="font-mono text-[10px] text-light-on-surface-variant">{riskIntel.earlyExitCount} early exits</span>
+              </div>
+              <div className="p-3 rounded-xl bg-light-surface-container-low">
+                <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Risk Consistency</span>
+                <p className="font-mono text-title-md font-bold text-light-primary mt-0.5">{riskIntel.riskConsistencyScore}/100</p>
+              </div>
+              <div className="p-3 rounded-xl bg-light-surface-container-low">
+                <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Planned vs Actual R</span>
+                <p className="font-mono text-title-md font-bold text-light-on-surface mt-0.5">
+                  {riskIntel.avgPlannedRR}R / <span className={riskIntel.avgRealizedRR >= 0 ? 'text-success' : 'text-light-error'}>{riskIntel.avgRealizedRR}R</span>
+                </p>
+                <span className="font-mono text-[10px] text-light-on-surface-variant">Capture {riskIntel.captureEfficiencyPct}%</span>
+              </div>
+              <div className="p-3 rounded-xl bg-light-surface-container-low">
+                <span className="font-label text-[10px] text-light-on-surface-variant uppercase">3-Loss Streak Prob.</span>
+                <p className="font-mono text-title-md font-bold text-warning mt-0.5">{riskIntel.consecutiveLossProbPct}%</p>
+                <span className="font-mono text-[10px] text-light-on-surface-variant">Next 20 trades (est.)</span>
+              </div>
+              <div className="p-3 rounded-xl bg-light-surface-container-low">
+                <span className="font-label text-[10px] text-light-on-surface-variant uppercase">Risk of Ruin (Est.)</span>
+                <p className={`font-mono text-title-md font-bold mt-0.5 ${riskIntel.riskOfRuinPct > 20 ? 'text-light-error' : 'text-success'}`}>
+                  {riskIntel.riskOfRuinPct}%
+                </p>
+                <span className="font-mono text-[10px] text-light-on-surface-variant">10R drawdown est.</span>
+              </div>
+            </div>
+          </article>
+
+          <article className="lg:col-span-5 p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-gutter-sm">
+            <div>
+              <h2 className="font-title text-title-md text-light-on-surface">Drawdown Recovery Episodes</h2>
+              <p className="font-body text-[12px] text-light-on-surface-variant">Depth and recovery length across drawdown cycles</p>
+            </div>
+            {ddPeriods.length === 0 ? (
+              <p className="font-body text-body-sm text-light-on-surface-variant">No drawdown episodes recorded yet.</p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {ddPeriods.map((ep, idx) => (
+                  <div key={idx} className="p-2.5 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between text-[12px]">
+                    <div>
+                      <span className="font-mono font-semibold text-light-on-surface">{ep.startLabel} → {ep.endLabel}</span>
+                      <span className="block font-body text-[11px] text-light-on-surface-variant">
+                        {ep.durationTrades} trade(s) • {ep.recovered ? 'Recovered' : 'Active'}
+                      </span>
+                    </div>
+                    <span className="font-mono font-bold text-light-error">-{ep.depthPct}%</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </article>
+        </section>
+      )}
+
+      {/* Day × Hour Trading Heatmap */}
+      {heatmap && heatmap.cells.length > 0 && (
+        <section id="trading-heatmap" className="p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-gutter-md overflow-x-auto">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-title text-title-md text-light-on-surface">Trading Heatmap (Day × Hour UTC)</h2>
+              <p className="font-body text-[12px] text-light-on-surface-variant">Identify your most profitable and weakest day/time windows</p>
+            </div>
+            <div className="flex items-center gap-3 text-[11px] font-label text-light-on-surface-variant">
+              <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-light-error/80" />Loss</span>
+              <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-light-surface-container" />No trades</span>
+              <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-success/80" />Profit</span>
+            </div>
+          </div>
+
+          <div className="min-w-[520px]">
+            <div className="grid grid-cols-7 gap-1.5 mb-1.5">
+              <div />
+              {heatmap.blocks.map((b) => (
+                <div key={b} className="text-center font-mono text-[10px] text-light-on-surface-variant font-semibold">
+                  {b}
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-col gap-1.5">
+              {heatmap.days.map((d) => (
+                <div key={d} className="grid grid-cols-7 gap-1.5 items-center">
+                  <span className="font-label text-[11px] font-semibold text-light-on-surface-variant">{d}</span>
+                  {heatmap.blocks.map((b) => {
+                    const cell = heatmap.cells.find((c) => c.day === d && c.block === b);
+                    const has = cell && cell.trades > 0;
+                    const bg = !has
+                      ? 'bg-light-surface-container-low text-light-on-surface-variant/40'
+                      : cell.netPnl > 0
+                      ? 'bg-success-container text-on-success-container border border-success/30'
+                      : cell.netPnl < 0
+                      ? 'bg-light-error-container text-light-on-error-container border border-light-error/30'
+                      : 'bg-warning-container text-on-warning-container';
+                    return (
+                      <div
+                        key={b}
+                        title={
+                          has
+                            ? `${d} ${b} UTC: ${cell.netPnl >= 0 ? '+' : '-'}$${Math.abs(cell.netPnl).toFixed(2)} (${cell.trades} trades, ${cell.winRate}% WR)`
+                            : `${d} ${b} UTC: No trades`
+                        }
+                        className={`h-10 rounded-lg flex flex-col items-center justify-center font-mono text-[10px] font-semibold ${bg}`}
+                      >
+                        {has ? (
+                          <>
+                            <span>{cell.netPnl >= 0 ? '+' : '-'}${Math.abs(cell.netPnl).toFixed(0)}</span>
+                            <span className="text-[9px] opacity-75">{cell.trades}tr</span>
+                          </>
+                        ) : (
+                          '—'
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Monte Carlo Simulation */}
+      {monteCarlo && (
+        <section id="monte-carlo" className="p-gutter-lg rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant shadow-sm flex flex-col gap-gutter-md">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-title text-title-md text-light-on-surface">
+                Monte Carlo Equity Simulation ({monteCarlo.simulations} runs × {monteCarlo.horizonTrades} trades)
+              </h2>
+              <p className="font-body text-[12px] text-light-on-surface-variant">
+                Bootstrap projection from your historical trades — statistical estimate, not a guarantee
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+              <span className="px-2.5 py-1 rounded-full bg-light-error-container text-light-on-error-container">
+                P10: ${monteCarlo.p10Equity.toLocaleString('en-US')}
+              </span>
+              <span className="px-2.5 py-1 rounded-full bg-[#E6F0FF] text-[#1D6FF2] font-bold">
+                Median: ${monteCarlo.medianEndingEquity.toLocaleString('en-US')}
+              </span>
+              <span className="px-2.5 py-1 rounded-full bg-success-container text-on-success-container">
+                P90: ${monteCarlo.p90Equity.toLocaleString('en-US')}
+              </span>
+            </div>
+          </div>
+
+          {(() => {
+            const allVals = monteCarlo.samplePaths.flat();
+            const minV = Math.min(...allVals);
+            const maxV = Math.max(...allVals);
+            const span = Math.max(1, maxV - minV);
+            const colors = ['#6366F1', '#1D6FF2', '#0EA96B', '#F59E0B', '#EC4899', '#14B8A6', '#8B5CF6', '#3B82F6'];
+            return (
+              <svg viewBox="0 0 640 165" className="w-full h-48" role="img" aria-label="Monte Carlo equity simulation paths">
+                {[24, 86, 148].map((y, idx) => {
+                  const val = idx === 0 ? maxV : idx === 1 ? minV + span * 0.5 : minV;
+                  return (
+                    <g key={y}>
+                      <text x="4" y={y + 4} fill="#64748B" fontSize="10" fontFamily="Red Hat Mono, monospace">
+                        ${val.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                      </text>
+                      <line x1="60" y1={y} x2="626" y2={y} stroke="#DCE7F7" strokeOpacity="0.6" strokeDasharray="4 4" />
+                    </g>
+                  );
+                })}
+                {monteCarlo.samplePaths.map((path, pIdx) => {
+                  const pts = path
+                    .map((v, stepIdx) => {
+                      const x = 60 + (stepIdx / (path.length - 1)) * 566;
+                      const y = 148 - ((v - minV) / span) * 124;
+                      return `${x.toFixed(1)},${y.toFixed(1)}`;
+                    })
+                    .join(' ');
+                  return (
+                    <polyline
+                      key={pIdx}
+                      fill="none"
+                      stroke={colors[pIdx % colors.length]}
+                      strokeOpacity="0.65"
+                      strokeWidth="1.8"
+                      points={pts}
+                    />
+                  );
+                })}
+              </svg>
+            );
+          })()}
+        </section>
+      )}
 
       {/* Currency Pair Table */}
       <div className="overflow-x-auto rounded-2xl border border-light-outline-variant bg-light-surface-container-lowest">

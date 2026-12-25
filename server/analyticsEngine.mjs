@@ -202,6 +202,451 @@ export function computeAnalytics(trades, startingBalance = 100000) {
     else rBuckets[4].count += 1;
   }
 
+  // =========================================================================
+  // 1. Detailed Strategy & Setup Performance
+  // =========================================================================
+  const setupMap = new Map();
+  for (const t of sorted) {
+    const k = t.setup_name || 'Untagged';
+    const cur = setupMap.get(k) || {
+      key: k,
+      trades: 0,
+      wins: 0,
+      losses: 0,
+      grossProfit: 0,
+      grossLoss: 0,
+      netPnl: 0,
+      totalR: 0,
+      rrSum: 0,
+      rrCount: 0,
+    };
+    const p = Number(t.net_pnl || 0);
+    const r = Number(t.r_multiple || 0);
+    cur.trades += 1;
+    cur.netPnl += p;
+    cur.totalR += r;
+    if (p > 0) {
+      cur.wins += 1;
+      cur.grossProfit += p;
+    } else if (p < 0) {
+      cur.losses += 1;
+      cur.grossLoss += Math.abs(p);
+    }
+    if (r !== 0) {
+      cur.rrSum += r;
+      cur.rrCount += 1;
+    }
+    setupMap.set(k, cur);
+  }
+  const bySetupDetailed = Array.from(setupMap.values())
+    .map((g) => ({
+      key: g.key,
+      trades: g.trades,
+      wins: g.wins,
+      losses: g.losses,
+      winRate: g.trades > 0 ? Number(((g.wins / g.trades) * 100).toFixed(1)) : 0,
+      profitFactor:
+        g.grossLoss > 0
+          ? Number((g.grossProfit / g.grossLoss).toFixed(2))
+          : g.grossProfit > 0
+          ? 99.99
+          : 0,
+      avgRR: g.rrCount > 0 ? Number((g.rrSum / g.rrCount).toFixed(2)) : 0,
+      expectancyDollar: g.trades > 0 ? Number((g.netPnl / g.trades).toFixed(2)) : 0,
+      expectancyR: g.trades > 0 ? Number((g.totalR / g.trades).toFixed(2)) : 0,
+      grossProfit: Number(g.grossProfit.toFixed(2)),
+      grossLoss: Number(g.grossLoss.toFixed(2)),
+      netPnl: Number(g.netPnl.toFixed(2)),
+    }))
+    .sort((a, b) => b.netPnl - a.netPnl);
+
+  // =========================================================================
+  // 2. Entry/Exit Quality & Risk Intelligence
+  // =========================================================================
+  let slPresent = 0;
+  let tpPresent = 0;
+  let noSlCount = 0;
+  let earlyExitCount = 0;
+  let plannedRrSum = 0;
+  let plannedRrCount = 0;
+  let realizedRrSum = 0;
+  let realizedRrCount = 0;
+  const volumes = [];
+
+  for (const t of sorted) {
+    const entry = Number(t.entry_price || 0);
+    const sl = Number(t.stop_loss || 0);
+    const tp = Number(t.take_profit || 0);
+    const exit = Number(t.exit_price || 0);
+    const vol = Number(t.volume || 0);
+    if (vol > 0) volumes.push(vol);
+
+    const hasSl = sl > 0;
+    const hasTp = tp > 0;
+    if (hasSl) slPresent += 1;
+    else noSlCount += 1;
+    if (hasTp) tpPresent += 1;
+
+    if (hasSl && hasTp && entry > 0) {
+      const risk = t.direction === 'SHORT' ? sl - entry : entry - sl;
+      const plannedReward = t.direction === 'SHORT' ? entry - tp : tp - entry;
+      if (risk > 0 && plannedReward > 0) {
+        const pRR = plannedReward / risk;
+        plannedRrSum += pRR;
+        plannedRrCount += 1;
+        if (exit > 0) {
+          const actualReward = t.direction === 'SHORT' ? entry - exit : exit - entry;
+          const aRR = actualReward / risk;
+          realizedRrSum += aRR;
+          realizedRrCount += 1;
+          if (actualReward > 0 && actualReward < plannedReward * 0.7) {
+            earlyExitCount += 1;
+          }
+        }
+      }
+    }
+  }
+
+  const slCoveragePct = totalTrades > 0 ? Number(((slPresent / totalTrades) * 100).toFixed(1)) : 0;
+  const tpCoveragePct = totalTrades > 0 ? Number(((tpPresent / totalTrades) * 100).toFixed(1)) : 0;
+  const avgPlannedRR = plannedRrCount > 0 ? Number((plannedRrSum / plannedRrCount).toFixed(2)) : 0;
+  const avgRealizedRR = realizedRrCount > 0 ? Number((realizedRrSum / realizedRrCount).toFixed(2)) : 0;
+  const captureEfficiencyPct =
+    avgPlannedRR > 0 && avgRealizedRR > 0
+      ? Number(Math.max(0, Math.min(150, (avgRealizedRR / avgPlannedRR) * 100)).toFixed(1))
+      : 0;
+
+  let riskConsistencyScore = 100;
+  if (volumes.length > 1) {
+    const avgVol = volumes.reduce((s, v) => s + v, 0) / volumes.length;
+    const volStd = Math.sqrt(
+      volumes.reduce((s, v) => s + Math.pow(v - avgVol, 2), 0) / (volumes.length - 1)
+    );
+    const cv = avgVol > 0 ? volStd / avgVol : 0;
+    riskConsistencyScore = Math.max(0, Math.min(100, Math.round(100 - cv * 55)));
+  } else if (totalTrades === 0) {
+    riskConsistencyScore = 0;
+  }
+
+  // Simplified Risk of Ruin & 3-Loss Streak Probability (statistical estimates)
+  const lossRateProb = totalTrades > 0 ? losses.length / totalTrades : 0;
+  const winRateProb = totalTrades > 0 ? wins.length / totalTrades : 0;
+  const consecutiveLossProbPct =
+    totalTrades > 0
+      ? Number((Math.min(1, 1 - Math.pow(1 - Math.pow(lossRateProb, 3), 20)) * 100).toFixed(1))
+      : 0;
+
+  let riskOfRuinPct = 0;
+  if (totalTrades >= 5) {
+    const payoff = avgLoss > 0 ? avgWin / avgLoss : 1;
+    const edge = winRateProb * payoff - lossRateProb;
+    if (edge <= 0) {
+      riskOfRuinPct = 95;
+    } else {
+      // Classic approximation scaled by edge strength
+      const units = 10; // 10R drawdown ruin threshold
+      riskOfRuinPct = Number(
+        Math.min(99, Math.max(0.1, Math.pow((1 - Math.min(0.95, edge / 2)) / (1 + Math.min(0.95, edge / 2)), units) * 100)).toFixed(1)
+      );
+    }
+  }
+
+  const sampleConfidence = totalTrades >= 100 ? 'High' : totalTrades >= 30 ? 'Moderate' : 'Low';
+
+  // =========================================================================
+  // 3. Behavioral Intelligence (Automated from Trade Timestamps & Tags)
+  // =========================================================================
+  let revengeTrades = 0;
+  let revengePnl = 0;
+  let fomoTrades = 0;
+  let fomoPnl = 0;
+  const dayCountsMap = new Map();
+  let taggedCount = 0;
+
+  for (let i = 0; i < sorted.length; i++) {
+    const t = sorted[i];
+    const p = Number(t.net_pnl || 0);
+    const dayKey = (t.opened_at || '').slice(0, 10);
+    if (dayKey) dayCountsMap.set(dayKey, (dayCountsMap.get(dayKey) || 0) + 1);
+    if ((t.setup_name && t.setup_name.trim()) || (t.mindset && t.mindset.trim())) taggedCount += 1;
+
+    const lowerMindset = String(t.mindset || '').toLowerCase();
+    const isNoSl = !(Number(t.stop_loss || 0) > 0);
+    if (isNoSl || lowerMindset.includes('fomo') || lowerMindset.includes('impatient') || lowerMindset.includes('chase')) {
+      fomoTrades += 1;
+      fomoPnl += p;
+    }
+
+    if (i > 0) {
+      const prev = sorted[i - 1];
+      if (Number(prev.net_pnl || 0) < 0 && prev.closed_at) {
+        const diffMin = (new Date(t.opened_at).getTime() - new Date(prev.closed_at).getTime()) / 60000;
+        if (diffMin >= 0 && diffMin <= 15) {
+          revengeTrades += 1;
+          revengePnl += p;
+        }
+      }
+    }
+  }
+
+  let overtradingDays = 0;
+  for (const cnt of dayCountsMap.values()) {
+    if (cnt >= 4) overtradingDays += 1;
+  }
+
+  const ruleViolations = noSlCount + revengeTrades + overtradingDays;
+  const tagRatePct = totalTrades > 0 ? (taggedCount / totalTrades) * 100 : 0;
+  const disciplineScore =
+    totalTrades > 0
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            Math.round(slCoveragePct * 0.45 + tpCoveragePct * 0.25 + tagRatePct * 0.3 - revengeTrades * 6 - overtradingDays * 5)
+          )
+        )
+      : 0;
+  const patienceScore =
+    totalTrades > 0
+      ? Math.max(0, Math.min(100, Math.round(100 - (revengeTrades / totalTrades) * 120 - overtradingDays * 8)))
+      : 0;
+
+  // =========================================================================
+  // 4. Day × 4-Hour Block Trading Heatmap (UTC)
+  // =========================================================================
+  const heatmapDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const heatmapBlocks = ['00–03', '04–07', '08–11', '12–15', '16–19', '20–23'];
+  const heatLookup = new Map();
+  for (const t of sorted) {
+    const dt = new Date(t.opened_at);
+    if (Number.isNaN(dt.getTime())) continue;
+    const dName = dayNames[dt.getUTCDay()];
+    const blockIdx = Math.floor(dt.getUTCHours() / 4);
+    const bName = heatmapBlocks[blockIdx] || '00–03';
+    const key = `${dName}|${bName}`;
+    const cur = heatLookup.get(key) || { day: dName, block: bName, trades: 0, wins: 0, netPnl: 0 };
+    cur.trades += 1;
+    if (Number(t.net_pnl || 0) > 0) cur.wins += 1;
+    cur.netPnl += Number(t.net_pnl || 0);
+    heatLookup.set(key, cur);
+  }
+  const dayHourHeatmap = {
+    days: heatmapDays,
+    blocks: heatmapBlocks,
+    cells: heatmapDays.flatMap((d) =>
+      heatmapBlocks.map((b) => {
+        const found = heatLookup.get(`${d}|${b}`);
+        if (!found) return { day: d, block: b, trades: 0, winRate: 0, netPnl: 0 };
+        return {
+          day: d,
+          block: b,
+          trades: found.trades,
+          winRate: Math.round((found.wins / found.trades) * 100),
+          netPnl: Number(found.netPnl.toFixed(2)),
+        };
+      })
+    ),
+  };
+
+  // =========================================================================
+  // 5. Drawdown Recovery Episodes
+  // =========================================================================
+  const drawdownPeriods = [];
+  let epPeak = startingBalance;
+  let epPeakIdx = 0;
+  let epLow = startingBalance;
+  let epLowIdx = 0;
+  let inDrawdown = false;
+
+  for (let i = 1; i < equityCurve.length; i++) {
+    const pt = equityCurve[i];
+    if (pt.equity < epPeak) {
+      if (!inDrawdown) {
+        inDrawdown = true;
+        epLow = pt.equity;
+        epLowIdx = i;
+      } else if (pt.equity < epLow) {
+        epLow = pt.equity;
+        epLowIdx = i;
+      }
+    } else {
+      if (inDrawdown) {
+        const depthAmt = epPeak - epLow;
+        const depthPct = epPeak > 0 ? Number(((depthAmt / epPeak) * 100).toFixed(2)) : 0;
+        drawdownPeriods.push({
+          startLabel: equityCurve[epPeakIdx].label,
+          troughLabel: equityCurve[epLowIdx].label,
+          endLabel: pt.label,
+          depthAmt: Number(depthAmt.toFixed(2)),
+          depthPct,
+          durationTrades: i - epPeakIdx,
+          recovered: true,
+        });
+        inDrawdown = false;
+      }
+      epPeak = pt.equity;
+      epPeakIdx = i;
+    }
+  }
+  if (inDrawdown) {
+    const depthAmt = epPeak - epLow;
+    const depthPct = epPeak > 0 ? Number(((depthAmt / epPeak) * 100).toFixed(2)) : 0;
+    drawdownPeriods.push({
+      startLabel: equityCurve[epPeakIdx].label,
+      troughLabel: equityCurve[epLowIdx].label,
+      endLabel: 'Active',
+      depthAmt: Number(depthAmt.toFixed(2)),
+      depthPct,
+      durationTrades: equityCurve.length - 1 - epPeakIdx,
+      recovered: false,
+    });
+  }
+  drawdownPeriods.sort((a, b) => b.depthPct - a.depthPct);
+
+  // =========================================================================
+  // 6. Monte Carlo Simulation (Deterministic Seeded Bootstrap, 200 × 30)
+  // =========================================================================
+  let monteCarlo = null;
+  if (totalTrades >= 5) {
+    const pnlPool = sorted.map((t) => Number(t.net_pnl || 0));
+    const numSims = 200;
+    const horizon = 30;
+    let seed = totalTrades * 997 + Math.abs(Math.round(netPnl * 13)) + 42;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    const allPaths = [];
+    const endingValues = [];
+    let ruinCount = 0;
+    const ruinLevel = equity * 0.9; // 10% drop from current equity
+
+    for (let sIdx = 0; sIdx < numSims; sIdx++) {
+      let simEq = equity;
+      const path = [Number(simEq.toFixed(2))];
+      let hitRuin = false;
+      for (let step = 0; step < horizon; step++) {
+        const pick = pnlPool[Math.floor(rand() * pnlPool.length)];
+        simEq += pick;
+        if (simEq <= ruinLevel) hitRuin = true;
+        path.push(Number(simEq.toFixed(2)));
+      }
+      if (hitRuin) ruinCount += 1;
+      endingValues.push(simEq);
+      allPaths.push(path);
+    }
+
+    endingValues.sort((a, b) => a - b);
+    const p10Equity = Number(endingValues[Math.floor(numSims * 0.1)].toFixed(2));
+    const medianEndingEquity = Number(endingValues[Math.floor(numSims * 0.5)].toFixed(2));
+    const p90Equity = Number(endingValues[Math.floor(numSims * 0.9)].toFixed(2));
+
+    // Pick 8 spread-out representative sample paths for visualization
+    const samplePaths = [];
+    for (let i = 0; i < 8; i++) {
+      samplePaths.push(allPaths[Math.floor((i / 8) * numSims)]);
+    }
+
+    monteCarlo = {
+      simulations: numSims,
+      horizonTrades: horizon,
+      startEquity: Number(equity.toFixed(2)),
+      p10Equity,
+      medianEndingEquity,
+      p90Equity,
+      ruinProbPct: Number(((ruinCount / numSims) * 100).toFixed(1)),
+      samplePaths,
+    };
+  }
+
+  // =========================================================================
+  // 7. Evidence-Based AI Trading Performance Coach Insights
+  // =========================================================================
+  const byPairSorted = groupBy((t) => t.symbol).sort((a, b) => b.netPnl - a.netPnl);
+  const bySessionSorted = groupBy((t) => t.session).sort((a, b) => b.netPnl - a.netPnl);
+  const byDirectionList = groupBy((t) => t.direction);
+
+  const aiInsights = [];
+  if (totalTrades > 0) {
+    if (byPairSorted[0]) {
+      const top = byPairSorted[0];
+      aiInsights.push({
+        id: 'edge-pair',
+        severity: 'HIGH',
+        category: 'Optimal Edge',
+        title: `Best Instrument: ${top.key}`,
+        summary: `${top.key} produced ${top.netPnl >= 0 ? '+' : '-'}$${Math.abs(top.netPnl).toFixed(2)} across ${top.trades} trades (${top.winRate}% win rate).`,
+        action: `Prioritize A+ setups on ${top.key} and review what differentiates its winners.`,
+        metricLabel: `${top.winRate}% WR • ${top.expectancyR >= 0 ? '+' : ''}${top.expectancyR}R`,
+        tone: top.netPnl >= 0 ? 'positive' : 'warning',
+      });
+    }
+
+    if (avgLossHoldingMinutes > avgWinHoldingMinutes && losses.length > 0) {
+      aiInsights.push({
+        id: 'hold-drain',
+        severity: 'HIGH',
+        category: 'Efficiency Drain',
+        title: 'Losers Held Longer Than Winners',
+        summary: `Average losing trade is held ${avgLossHoldingMinutes}m vs ${avgWinHoldingMinutes}m for winning trades.`,
+        action: 'Review invalidation discipline and avoid moving Stop Losses further from entry.',
+        metricLabel: `${avgLossHoldingMinutes}m vs ${avgWinHoldingMinutes}m`,
+        tone: 'negative',
+      });
+    } else if (bySessionSorted.length > 0) {
+      const topS = bySessionSorted[0];
+      aiInsights.push({
+        id: 'session-edge',
+        severity: 'HIGH',
+        category: 'Session Edge',
+        title: `Strongest Session: ${topS.key}`,
+        summary: `${topS.key} delivered ${topS.netPnl >= 0 ? '+' : '-'}$${Math.abs(topS.netPnl).toFixed(2)} (${topS.winRate}% win rate across ${topS.trades} trades).`,
+        action: `Concentrate execution inside ${topS.key} where your historical edge is strongest.`,
+        metricLabel: `${topS.trades} trades • ${topS.winRate}% WR`,
+        tone: topS.netPnl >= 0 ? 'positive' : 'warning',
+      });
+    }
+
+    const worstDay = [...byDayOfWeek].sort((a, b) => a.netPnl - b.netPnl)[0];
+    if (worstDay && worstDay.netPnl < 0) {
+      aiInsights.push({
+        id: 'worst-day',
+        severity: 'MEDIUM',
+        category: 'Time Leak',
+        title: `Underperformance on ${worstDay.key}`,
+        summary: `${worstDay.key} shows a net result of -$${Math.abs(worstDay.netPnl).toFixed(2)} (${worstDay.winRate}% win rate across ${worstDay.trades} trades).`,
+        action: `Audit ${worstDay.key} entries and consider halving risk size on that day until expectancy turns positive.`,
+        metricLabel: `-$${Math.abs(worstDay.netPnl).toFixed(2)}`,
+        tone: 'warning',
+      });
+    }
+
+    if (revengeTrades > 0 || noSlCount > 0 || overtradingDays > 0) {
+      aiInsights.push({
+        id: 'behavior-alert',
+        severity: 'HIGH',
+        category: 'Behavioral Alert',
+        title: `${ruleViolations} Discipline Violation(s) Detected`,
+        summary: `Found ${revengeTrades} revenge-window entry(s), ${noSlCount} trade(s) without SL, and ${overtradingDays} high-frequency day(s).`,
+        action: 'Add a mandatory 15-minute cooling-off period after any loss and attach SL before entry.',
+        metricLabel: `Discipline ${disciplineScore}/100`,
+        tone: 'negative',
+      });
+    } else {
+      aiInsights.push({
+        id: 'behavior-clean',
+        severity: 'INFO',
+        category: 'Execution Discipline',
+        title: 'Clean Risk & Discipline Execution',
+        summary: `Stop Loss coverage is ${slCoveragePct}% with zero revenge entries or overtrading days detected.`,
+        action: 'Continue tagging every trade with ICT/SMC setups and post-trade mindset reviews.',
+        metricLabel: `Discipline ${disciplineScore}/100`,
+        tone: 'positive',
+      });
+    }
+  }
+
   return {
     summary: {
       startingBalance,
@@ -242,11 +687,12 @@ export function computeAnalytics(trades, startingBalance = 100000) {
       maxConsecutiveWins,
     },
     equityCurve,
-    byPair: groupBy((t) => t.symbol).sort((a, b) => b.netPnl - a.netPnl),
-    bySession: groupBy((t) => t.session).sort((a, b) => b.netPnl - a.netPnl),
-    byDirection: groupBy((t) => t.direction),
+    byPair: byPairSorted,
+    bySession: bySessionSorted,
+    byDirection: byDirectionList,
     byTimeframe: groupBy((t) => t.timeframe),
     bySetup: groupBy((t) => t.setup_name || 'Untagged').sort((a, b) => b.netPnl - a.netPnl),
+    bySetupDetailed,
     byDayOfWeek,
     byHour,
     byMonth,
@@ -255,6 +701,33 @@ export function computeAnalytics(trades, startingBalance = 100000) {
     byMindset,
     rDistribution: rBuckets,
     stepProgression,
+    riskIntelligence: {
+      slCoveragePct,
+      tpCoveragePct,
+      avgPlannedRR,
+      avgRealizedRR,
+      captureEfficiencyPct,
+      earlyExitCount,
+      noSlCount,
+      riskConsistencyScore,
+      riskOfRuinPct,
+      consecutiveLossProbPct,
+      sampleConfidence,
+    },
+    behavioral: {
+      disciplineScore,
+      patienceScore,
+      ruleViolations,
+      revengeTrades,
+      revengePnl: Number(revengePnl.toFixed(2)),
+      fomoTrades,
+      fomoPnl: Number(fomoPnl.toFixed(2)),
+      overtradingDays,
+    },
+    dayHourHeatmap,
+    drawdownPeriods: drawdownPeriods.slice(0, 6),
+    monteCarlo,
+    aiInsights,
   };
 }
 
