@@ -1061,7 +1061,7 @@ Return ONLY valid JSON (no markdown fences) with this exact schema:
           ],
           generationConfig: {
             temperature: 0.1,
-            maxOutputTokens: 1024,
+            maxOutputTokens: 4096,
             responseMimeType: 'application/json',
           },
         });
