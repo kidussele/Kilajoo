@@ -1026,28 +1026,43 @@ Return ONLY valid JSON (no markdown fences) with this exact schema:
 If a concept is not clearly visible on the chart, do NOT invent it — leave confidence as Low or Medium.`;
 
       try {
-        const aiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [
-                {
-                  parts: [
-                    { text: prompt },
-                    { inline_data: { mime_type: mimeType, data: base64Data } },
-                  ],
-                },
+        const models = ['gemini-3.8-flash', 'gemini-3.8-flash-lite', 'gemini-2.5-flash'];
+        const payloadBody = JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: prompt },
+                { inline_data: { mime_type: mimeType, data: base64Data } },
               ],
-              generationConfig: { temperature: 0.2 },
-            }),
-          }
-        );
+            },
+          ],
+          generationConfig: { temperature: 0.2 },
+        });
 
-        if (!aiRes.ok) {
-          const errText = await aiRes.text().catch(() => '');
-          return sendJson(res, 502, { error: `Gemini Vision API error (${aiRes.status}): ${errText.slice(0, 200)}` });
+        let aiRes = null;
+        let modelUsed = models[0];
+        let lastErr = '';
+
+        for (const model of models) {
+          modelUsed = model;
+          aiRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: payloadBody,
+            }
+          );
+          if (aiRes.ok) break;
+          lastErr = await aiRes.text().catch(() => '');
+          if (![404, 429, 500, 503].includes(aiRes.status)) break;
+        }
+
+        if (!aiRes || !aiRes.ok) {
+          const statusCode = aiRes ? aiRes.status : 502;
+          return sendJson(res, 502, {
+            error: `Gemini Vision API temporarily busy (${statusCode}). Please wait a moment and click Detect Concepts again. ${lastErr.slice(0, 140)}`,
+          });
         }
 
         const aiJson = await aiRes.json();
@@ -1058,6 +1073,7 @@ If a concept is not clearly visible on the chart, do NOT invent it — leave con
         return sendJson(res, 200, {
           ok: true,
           mode: 'gemini_vision',
+          modelUsed,
           analysis: {
             setupName: String(parsed.setupName || 'ICT Setup'),
             concepts: Array.isArray(parsed.concepts) ? parsed.concepts.map(String) : [],
